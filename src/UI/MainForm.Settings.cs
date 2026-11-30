@@ -60,13 +60,15 @@ namespace KeyFlow
             chk.CheckedChanged += (s, e) => { store.TopMost = chk.Checked; TopMost = chk.Checked; f.TopMost = chk.Checked; MarkDirty(); };
             f.Controls.Add(chk);
 
-            var chkPause = new CheckBox(); chkPause.Text = "시작한 창이 활성일 때만 입력 (다른 창으로 가면 자동 일시정지)"; chkPause.Checked = store.PauseWhenAway;
-            chkPause.ForeColor = TextC; chkPause.Font = fUi; chkPause.AutoSize = true; chkPause.Location = new Point(S(18), S(298)); chkPause.FlatStyle = FlatStyle.Flat;
-            chkPause.CheckedChanged += (s, e) => { store.PauseWhenAway = chkPause.Checked; MarkDirty(); };
-            tip.SetToolTip(chkPause, "켜 두면 매크로를 쓰다가 브라우저 등 다른 창으로 가도 그쪽에 키가 들어가지 않아요.\n원래 창으로 돌아오면 이어서 실행해요. (일반 모드에서만)");
-            f.Controls.Add(chkPause);
+            f.Controls.Add(Lbl("프로그램을 골랐을 때", TextC, fUi, 18, 304));
+            var cbMode = DarkCombo(280); cbMode.Location = new Point(S(210), S(299));
+            cbMode.Items.AddRange(new object[] { "그 창이 활성일 때만 입력 (게임 포함)", "백그라운드로 보내기 (일반 프로그램 전용)" });
+            cbMode.SelectedIndex = store.TargetBackground ? 1 : 0;
+            cbMode.SelectedIndexChanged += (s, e) => { store.TargetBackground = cbMode.SelectedIndex == 1; MarkDirty(); };
+            tip.SetToolTip(cbMode, "그 창이 활성일 때만: 실제 키보드처럼 입력하고, 다른 창으로 가면 자동 일시정지. 게임도 동작해요.\n백그라운드: 포커스를 안 건드리고 창에 직접 보내요. 메모장 같은 일반 프로그램만 반응하고, 게임은 무시해요.");
+            f.Controls.Add(cbMode);
 
-            f.Controls.Add(Lbl("매크로마다 따로 켜는 단축키는 위쪽 '단축키' 버튼에서 정해요", Muted, fSmall, 18, 336));
+            f.Controls.Add(Lbl("어느 프로그램에 보낼지는 메인 화면 '입력 보낼 곳' 에서 골라요 · 매크로별 단축키는 위쪽 '단축키' 버튼", Muted, fSmall, 18, 340));
 
             var close = Btn("닫기", Accent, Color.White, 100, 34, fUi); close.Location = new Point(S(342), S(368));
             close.DialogResult = DialogResult.OK;
@@ -188,12 +190,15 @@ if color 1200 80 D23C3C {
 wait 300
 
 ■ 입력 보낼 곳
-일반          지금 켜진 창에 입력. 게임 포함 어디서나 동작해요.
-              다른 창으로 가면 자동으로 일시정지하고, 돌아오면 이어서 해요.
-              (다른 창에 키가 새지 않음 · 설정에서 끌 수 있음)
-백그라운드    다른 작업을 하는 동안 특정 창에만 입력을 보내요.
-              메모장 같은 일반 프로그램에서만 동작해요.
-              게임은 활성 창일 때만 입력을 받아서 반응하지 않아요.";
+전체          지금 켜진 창이 어디든 입력해요. (기본값)
+              KeyFlow 창 자체에는 입력하지 않아요.
+프로그램 선택  고른 프로그램(예: Roblox)이 활성일 때만 입력해요.
+              다른 창으로 가면 자동으로 멈추고, 돌아오면 이어서 해요.
+              게임도 동작하고, 다른 창에 키가 새지 않아요.
+              아직 안 켜져 있으면 켜지고 활성화될 때까지 기다려요.
+백그라운드    설정 → '프로그램을 골랐을 때' 를 백그라운드로 바꾸면,
+              포커스를 안 건드리고 그 창에만 보내요.
+              메모장 같은 일반 프로그램 전용이고, 게임은 반응하지 않아요.";
 
     }
 }

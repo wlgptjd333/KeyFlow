@@ -104,25 +104,30 @@ static class T
         Check(ScriptParser.Parse("wait image a.png in 0 0 800", 50, out err, out el) == null, "incomplete region: " + err);
         Check(ScriptParser.Parse("click 800 450 -30", 50, out err, out el) == null, "negative hold rejected: " + err);
 
-        // v1.1: 다른 창으로 가면 자동 일시정지 (실제 포커스를 바꾸지 않고 가짜 창으로 검사)
+        // v1.2: 입력 보낼 곳 = 전체 / 특정 프로그램 (실제 포커스를 바꾸지 않고 가짜 창으로 검사)
         {
             IntPtr fakeFg = (IntPtr)1;
-            var pids = new Dictionary<IntPtr, uint> { { (IntPtr)1, 100 }, { (IntPtr)2, 200 }, { (IntPtr)3, 999 }, { (IntPtr)4, 100 } };
-            var gate = new FgOut(true, 999, () => fakeFg, h => pids[h], h => "game");
-            Check(!gate.Blocked(), "pause: first window becomes the target");
-            fakeFg = (IntPtr)2;
-            Check(gate.Blocked() && gate.BlockedReason.Contains("game"), "pause: switching to another app pauses (" + gate.BlockedReason + ")");
-            fakeFg = (IntPtr)4;
-            Check(!gate.Blocked(), "pause: another window of the same app is fine");
-            fakeFg = (IntPtr)3;
-            Check(gate.Blocked(), "pause: never types into KeyFlow itself");
-            fakeFg = (IntPtr)1;
-            Check(!gate.Blocked(), "pause: resumes when back on the target");
-            var noGate = new FgOut(false, 999, () => fakeFg, h => pids[h], h => "x");
-            fakeFg = (IntPtr)2; noGate.Blocked(); fakeFg = (IntPtr)1;
-            Check(!noGate.Blocked(), "pause off: any app is allowed");
-            fakeFg = (IntPtr)3;
-            Check(noGate.Blocked(), "pause off: still never types into KeyFlow itself");
+            // 창 → 프로세스 id,  프로세스 id → 이름
+            var pids = new Dictionary<IntPtr, uint> { { (IntPtr)1, 100 }, { (IntPtr)2, 200 }, { (IntPtr)3, 999 }, { (IntPtr)4, 100 }, { (IntPtr)5, 300 }, { (IntPtr)6, 300 } };
+            var names = new Dictionary<uint, string> { { 100, "RobloxPlayerBeta" }, { 200, "chrome" }, { 999, "KeyFlow" }, { 300, "ApplicationFrameHost" } };
+            var titles = new Dictionary<IntPtr, string> { { (IntPtr)1, "Roblox" }, { (IntPtr)2, "YouTube" }, { (IntPtr)3, "KeyFlow" }, { (IntPtr)4, "Roblox" }, { (IntPtr)5, "Calculator" }, { (IntPtr)6, "Photos" } };
+            Func<string, string, FgOut> make = (targetProc, targetTitle) => new FgOut(targetProc, targetTitle, 999, () => fakeFg, h => pids[h], id => names[id], h => titles[h]);
+
+            var all = make("", "");
+            fakeFg = (IntPtr)1; Check(!all.Blocked(), "all: types into the game");
+            fakeFg = (IntPtr)2; Check(!all.Blocked(), "all: types into any other app too (global)");
+            fakeFg = (IntPtr)3; Check(all.Blocked(), "all: never types into KeyFlow itself");
+
+            var rb = make("RobloxPlayerBeta", "Roblox");
+            fakeFg = (IntPtr)2; Check(rb.Blocked() && rb.BlockedReason.Contains("Roblox"), "target: waits while another app is active (" + rb.BlockedReason + ")");
+            fakeFg = (IntPtr)1; Check(!rb.Blocked(), "target: runs when the chosen program is active");
+            fakeFg = (IntPtr)4; Check(!rb.Blocked(), "target: any window of the same program is fine");
+            fakeFg = (IntPtr)2; Check(rb.Blocked(), "target: pauses again when switching away");
+            fakeFg = (IntPtr)3; Check(rb.Blocked(), "target: never types into KeyFlow itself");
+
+            var calc = make("ApplicationFrameHost", "Calculator");
+            fakeFg = (IntPtr)5; Check(!calc.Blocked(), "store app: matches by title");
+            fakeFg = (IntPtr)6; Check(calc.Blocked(), "store app: other store app with same host process is not the target");
         }
 
         // ── 이미지 찾기 ──

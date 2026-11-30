@@ -237,9 +237,7 @@ namespace KeyFlow
             else if (errMsg != null)
                 SetStatus("⚠ " + (errLine + 1) + "번째 줄: " + errMsg, RedText);
             else
-                SetStatus("준비됨 · " + store.HotPlay + " 시작/정지 · " + store.HotRec + " 녹화 · 보낼 곳: " +
-                          (store.Target == "" ? "지금 켜진 창" : (string.IsNullOrEmpty(store.TargetTitle) ? store.Target : store.TargetTitle) +
-                           " (백그라운드)"), Muted);
+                SetStatus("준비됨 · " + store.HotPlay + " 시작/정지 · " + store.HotRec + " 녹화 · 보낼 곳: " + TargetSummary(), Muted);
         }
 
         void UpdateButtons()

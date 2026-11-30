@@ -24,31 +24,37 @@ namespace KeyFlow
         string Describe();
     }
 
-    /// 일반: 실제 키보드/마우스처럼 (지금 켜진 창이 받음)
-    /// PauseWhenAway 이면 처음 입력한 창(게임 등)의 프로세스가 활성일 때만 보내고,
-    /// 사용자가 다른 창으로 가면 입력을 멈춤 → 다른 프로그램에 키가 새지 않음.
+    /// 실제 키보드/마우스처럼 입력 (활성 창이 받음).
+    /// · 대상 프로그램이 없으면: 지금 켜진 창 어디든 입력 (전체)
+    /// · 대상 프로그램이 있으면: 그 프로그램이 활성일 때만 입력하고, 다른 창으로 가면 일시정지
+    /// 어느 경우든 KeyFlow 자기 창에는 입력하지 않음.
     class FgOut : IOut
     {
         readonly uint selfPid;
-        readonly bool pauseWhenAway;
-        uint gatePid;
-        string gateTitle = "";
+        readonly string targetProc;    // "" = 전체
+        readonly string targetTitle;   // 스토어 앱(ApplicationFrameHost)처럼 프로세스 이름만으로 구분이 안 될 때
+        readonly string targetName;    // 안내 문구용 이름
         string reason = "";
 
         // 테스트에서 실제 포커스를 바꾸지 않고 검사할 수 있도록 바꿔 끼울 수 있게 둠
         readonly Func<IntPtr> foreground;
         readonly Func<IntPtr, uint> processOf;
+        readonly Func<uint, string> processName;
         readonly Func<IntPtr, string> titleOf;
+        readonly Dictionary<uint, string> nameCache = new Dictionary<uint, string>();
 
-        public FgOut(bool pauseWhenAway)
-            : this(pauseWhenAway, (uint)System.Diagnostics.Process.GetCurrentProcess().Id,
-                   Native.GetForegroundWindow, Native.ProcessOf, Native.WindowTitle) { }
+        public FgOut(string targetProc, string targetTitle)
+            : this(targetProc, targetTitle, (uint)System.Diagnostics.Process.GetCurrentProcess().Id,
+                   Native.GetForegroundWindow, Native.ProcessOf, Native.ProcessName, Native.WindowTitle) { }
 
-        public FgOut(bool pauseWhenAway, uint selfPid, Func<IntPtr> foreground, Func<IntPtr, uint> processOf, Func<IntPtr, string> titleOf)
+        public FgOut(string targetProc, string targetTitle, uint selfPid, Func<IntPtr> foreground,
+                     Func<IntPtr, uint> processOf, Func<uint, string> processName, Func<IntPtr, string> titleOf)
         {
-            this.pauseWhenAway = pauseWhenAway;
+            this.targetProc = targetProc ?? "";
+            this.targetTitle = targetTitle ?? "";
+            this.targetName = this.targetTitle.Length > 0 ? this.targetTitle : this.targetProc;
             this.selfPid = selfPid;
-            this.foreground = foreground; this.processOf = processOf; this.titleOf = titleOf;
+            this.foreground = foreground; this.processOf = processOf; this.processName = processName; this.titleOf = titleOf;
         }
 
         public IntPtr Window { get { return IntPtr.Zero; } }
@@ -60,9 +66,14 @@ namespace KeyFlow
             if (fg == IntPtr.Zero) { reason = "활성 창이 없어요"; return true; }
             uint pid = processOf(fg);
             if (pid == selfPid) { reason = "KeyFlow 창에는 입력하지 않아요 — 매크로를 쓸 창을 클릭하세요"; return true; }
-            if (!pauseWhenAway) return false;
-            if (gatePid == 0) { gatePid = pid; gateTitle = titleOf(fg); return false; }
-            if (pid != gatePid) { reason = "'" + gateTitle + "' 창으로 돌아가면 이어서 해요"; return true; }
+            if (targetProc.Length == 0) return false;   // 전체
+
+            string name;
+            if (!nameCache.TryGetValue(pid, out name)) { name = processName(pid) ?? ""; nameCache[pid] = name; }
+            bool match = string.Equals(name, targetProc, StringComparison.OrdinalIgnoreCase);
+            if (match && string.Equals(targetProc, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+                match = string.Equals(titleOf(fg), targetTitle);
+            if (!match) { reason = "'" + targetName + "' 창이 활성화되면 이어서 해요"; return true; }
             return false;
         }
 
@@ -101,7 +112,7 @@ namespace KeyFlow
             }
         }
 
-        public string Describe() { return "지금 켜진 창"; }
+        public string Describe() { return targetProc.Length == 0 ? "전체 (지금 켜진 창)" : targetName + " 에서만"; }
     }
 
     /// 백그라운드: 창에 직접 메시지로 보냄. 포커스와 마우스를 건드리지 않음.

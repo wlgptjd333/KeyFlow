@@ -19,6 +19,29 @@ namespace KeyFlow
     {
         // ─────────────────────── 입력 보낼 곳 ───────────────────────
 
+        string TargetDisplayName()
+        {
+            return string.IsNullOrEmpty(store.TargetTitle) ? store.Target : store.TargetTitle;
+        }
+
+        /// 상태 표시줄용 한 줄 요약
+        string TargetSummary()
+        {
+            if (store.Target == "") return "전체 (지금 켜진 창)";
+            return "'" + TargetDisplayName() + "' " + (store.TargetBackground ? "(백그라운드)" : "에서만 (다른 창이면 일시정지)");
+        }
+
+        /// 보낼 곳을 바꿨을 때 어떻게 동작하는지 알려 줌
+        void FlashTargetHint()
+        {
+            if (store.Target == "")
+                Flash("전체: 지금 켜진 창이 어디든 입력해요. (KeyFlow 창에는 입력하지 않아요)", Muted, 5000);
+            else if (store.TargetBackground)
+                Flash("백그라운드: 화면·마우스를 건드리지 않고 '" + TargetDisplayName() + "' 에만 보내요. 메모장 같은 일반 프로그램용이에요 — 게임은 반응하지 않아요.", WarnText, 9000);
+            else
+                Flash("'" + TargetDisplayName() + "' 창이 활성일 때만 입력해요. 다른 창으로 가면 자동으로 멈췄다가, 돌아오면 이어서 해요.", OkText, 7000);
+        }
+
         class WinInfo { public IntPtr H; public string Proc; public string Title; }
 
         static List<WinInfo> ListWindows()

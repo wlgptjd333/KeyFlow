@@ -277,10 +277,7 @@ namespace KeyFlow
                 store.Target = it == null ? "" : it.Proc;
                 store.TargetTitle = it == null ? "" : (it.Title ?? "");
                 MarkDirty();
-                if (store.Target != "")
-                {
-                    Flash("백그라운드: 화면·마우스를 건드리지 않고 이 창에만 입력을 보내요. 메모장 같은 일반 프로그램용이에요 — 게임은 대부분 반응하지 않아요.", WarnText, 9000);
-                }
+                FlashTargetHint();
             };
             bar.Controls.Add(cbTarget);
 

@@ -31,13 +31,13 @@ namespace KeyFlow
         public string TargetTitle;
         public int DefaultHold;
         public int ImageTol;
-        public bool PauseWhenAway;  // 시작한 창이 활성일 때만 입력 (다른 창으로 가면 자동 일시정지)
+        public bool TargetBackground;   // 프로그램을 골랐을 때: false = 그 창이 활성일 때만 실제 입력, true = 백그라운드(메시지)
         public Store()
         {
             Macros = new List<Macro>(); Selected = 0;
             HotPlay = "F6"; HotRec = "F8"; HotPos = "F9";
             TopMost = false; RecMouse = false; Target = ""; TargetTitle = "";
-            DefaultHold = 50; ImageTol = 30; PauseWhenAway = true;
+            DefaultHold = 50; ImageTol = 30; TargetBackground = false;
         }
     }
 

@@ -26,9 +26,9 @@ namespace KeyFlow
         public string Proc; public string Title; public bool Missing;
         public override string ToString()
         {
-            if (string.IsNullOrEmpty(Proc)) return "일반 · 지금 켜진 창 (가장 확실)";
-            if (Missing) return "백그라운드 · " + (string.IsNullOrEmpty(Title) ? Proc : Title) + " (꺼져 있음)";
-            return "백그라운드 · " + Title + "  [" + Proc + "]";
+            if (string.IsNullOrEmpty(Proc)) return "전체 · 지금 켜진 창 어디든";
+            if (Missing) return (string.IsNullOrEmpty(Title) ? Proc : Title) + "  (지금 꺼져 있음)";
+            return Title + "  [" + Proc + "]";
         }
     }
 

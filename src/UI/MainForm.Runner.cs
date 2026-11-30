@@ -62,24 +62,40 @@ namespace KeyFlow
             if (prog.Count == 0) { Flash("스크립트가 비어 있어요", WarnText, 3000); return; }
 
             IOut o; IntPtr fgTarget = IntPtr.Zero;
+            bool countdown = false;
             string tname = string.IsNullOrEmpty(store.TargetTitle) ? store.Target : store.TargetTitle;
-            if (store.Target != "")
+            if (store.Target == "")
             {
+                // 전체: 지금 켜진 창 어디든
+                o = new FgOut("", "");
+                if (fromOurWindow)
+                {
+                    countdown = true;
+                    if (lastOtherFg != IntPtr.Zero && Native.IsWindow(lastOtherFg)) fgTarget = lastOtherFg;
+                }
+            }
+            else if (store.TargetBackground)
+            {
+                // 백그라운드: 창에 메시지로 직접 (일반 프로그램 전용)
                 IntPtr h = FindTargetWindow(store.Target, store.TargetTitle);
                 if (h == IntPtr.Zero) { Flash("'" + tname + "' 창을 못 찾았어요. 켜져 있는지 확인하세요.", RedText, 5000); return; }
                 o = new BgOut(h, tname);
             }
             else
             {
-                o = new FgOut(store.PauseWhenAway);
-                if (fromOurWindow && lastOtherFg != IntPtr.Zero && Native.IsWindow(lastOtherFg)) fgTarget = lastOtherFg;
+                // 고른 프로그램이 활성일 때만 입력. 아직 안 켜져 있으면 켜질 때까지 기다림.
+                o = new FgOut(store.Target, store.TargetTitle);
+                if (fromOurWindow)
+                {
+                    IntPtr h = FindTargetWindow(store.Target, store.TargetTitle);
+                    if (h != IntPtr.Zero) { countdown = true; fgTarget = h; }
+                }
             }
 
             playing = true; userStopped = false; finishedOk = false; stopEvt.Reset();
             playingMacro = Cur; playInfinite = Cur.Infinite || Cur.Count <= 0; playCount = Math.Max(1, Cur.Count);
             playRep = 1; playLine = -1; playDesc = o.Describe(); threadStatus = null;
             runImgDir = ImgDir; runImageTol = store.ImageTol;
-            bool countdown = fromOurWindow && store.Target == "";
             bool inf = playInfinite; int cnt = playCount;
             playThread = new Thread(() => RunThread(prog, o, countdown, fgTarget, inf, cnt));
             playThread.IsBackground = true;
@@ -99,7 +115,7 @@ namespace KeyFlow
                 {
                     if (fgTarget != IntPtr.Zero)
                     {
-                        threadStatus = "이전에 쓰던 창으로 전환해요…";
+                        threadStatus = "'" + Native.WindowTitle(fgTarget) + "' 창으로 전환해요…";
                         Native.ForceForeground(fgTarget);
                         if (Sleep(350)) return;
                     }

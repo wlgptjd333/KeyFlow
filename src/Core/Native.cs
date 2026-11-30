@@ -121,6 +121,12 @@ namespace KeyFlow
             uint pid; GetWindowThreadProcessId(h, out pid); return pid;
         }
 
+        public static string ProcessName(uint pid)
+        {
+            try { using (var p = System.Diagnostics.Process.GetProcessById((int)pid)) return p.ProcessName; }
+            catch { return ""; }
+        }
+
         /// 지정한 창을 맨 앞으로 가져옴 (시작 버튼을 누른 뒤 원래 쓰던 창으로 돌아갈 때 사용)
         public static bool ForceForeground(IntPtr h)
         {
