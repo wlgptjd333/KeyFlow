@@ -28,6 +28,8 @@ namespace KeyFlow
         public int Tol;
         public int Timeout;
         public string Text;
+        public bool HasRegion;          // 이미지 검색 영역 (in x1 y1 x2 y2)
+        public int RX, RY, RW, RH;
     }
 
     static class ScriptParser
@@ -53,8 +55,19 @@ namespace KeyFlow
                 case "break": case "빠져나가기": return "break";
                 case "stop": case "종료": case "끝": return "stop";
                 case "type": case "글자": case "입력": return "type";
+                case "scroll": case "wheel": case "스크롤": case "휠": return "scroll";
             }
             return null;
+        }
+
+        static int ScrollDir(string w)
+        {
+            switch (w.ToLowerInvariant())
+            {
+                case "up": case "위": return 1;
+                case "down": case "아래": return -1;
+            }
+            return 0;
         }
 
         static string BtnWord(string w)
@@ -72,6 +85,37 @@ namespace KeyFlow
         static bool IsColorWord(string w) { w = w.ToLowerInvariant(); return w == "color" || w == "색" || w == "colour"; }
 
         static bool TryNum(string s, out int n) { return int.TryParse(s.Trim(','), out n) && n >= 0; }
+
+        /// 화면 좌표: 주 모니터 왼쪽/위에 있는 모니터는 음수가 될 수 있음
+        static bool TryCoord(string s, out int n) { return int.TryParse(s.Trim(','), out n) && n > -100000 && n < 100000; }
+
+        static bool IsRegionWord(string w) { w = w.ToLowerInvariant(); return w == "in" || w == "영역"; }
+
+        /// 이미지 명령 뒤의 옵션: in x1 y1 x2 y2 (검색 영역), 숫자 (최대 대기 ms), left/right (클릭 버튼)
+        static string ParseImageOptions(string[] tok, int k, Cmd c, bool allowTimeout, bool allowBtn)
+        {
+            while (k < tok.Length)
+            {
+                if (IsRegionWord(tok[k]))
+                {
+                    int x1, y1, x2, y2;
+                    if (k + 4 > tok.Length - 1) return "영역은 in x1 y1 x2 y2 처럼 써요 (예: in 0 0 800 600)";
+                    if (!TryCoord(tok[k + 1], out x1) || !TryCoord(tok[k + 2], out y1) || !TryCoord(tok[k + 3], out x2) || !TryCoord(tok[k + 4], out y2))
+                        return "영역은 in x1 y1 x2 y2 처럼 써요 (예: in 0 0 800 600)";
+                    c.HasRegion = true;
+                    c.RX = Math.Min(x1, x2); c.RY = Math.Min(y1, y2);
+                    c.RW = Math.Abs(x2 - x1); c.RH = Math.Abs(y2 - y1);
+                    if (c.RW < 2 || c.RH < 2) return "검색 영역이 너무 작아요";
+                    k += 5;
+                    continue;
+                }
+                if (allowBtn && BtnWord(tok[k]) != null) { c.Btn = BtnWord(tok[k]); k++; continue; }
+                int n;
+                if (allowTimeout && TryNum(tok[k], out n)) { c.Timeout = n; k++; continue; }
+                return "이해할 수 없는 부분이에요: " + tok[k];
+            }
+            return null;
+        }
 
         static bool TryHex(string s, out int rgb)
         {
@@ -180,7 +224,7 @@ namespace KeyFlow
                 }
                 lastClosedIf = null;
 
-                if (op == "click" || op == "rclick" || op == "mdown" || op == "mup" || op == "move") ln = ln.Replace(',', ' ');
+                if (op == "click" || op == "rclick" || op == "mdown" || op == "mup" || op == "move" || op == "scroll") ln = ln.Replace(',', ' ');
                 var tok = ln.Split(WS, StringSplitOptions.RemoveEmptyEntries);
                 if (opens && op != "loop" && op != "if") return Fail("'{' 는 loop / if 뒤에만 써요", i, out err, out errLine);
 
@@ -207,13 +251,14 @@ namespace KeyFlow
                             if (tok.Length >= 3 && IsImageWord(tok[1]))
                             {
                                 c.Op = "waitimg"; c.Name = ImgName(tok[2]);
-                                if (tok.Length >= 4 && !TryNum(tok[3], out c.Timeout)) return Fail("최대 기다릴 시간(ms)은 숫자로 써요", i, out err, out errLine);
+                                string oe = ParseImageOptions(tok, 3, c, true, false);
+                                if (oe != null) return Fail(oe, i, out err, out errLine);
                                 break;
                             }
                             if (tok.Length >= 2 && IsColorWord(tok[1]))
                             {
                                 c.Op = "waitcolor"; c.Tol = 12;
-                                if (tok.Length < 5 || !TryNum(tok[2], out c.A) || !TryNum(tok[3], out c.B) || !TryHex(tok[4], out c.Rgb))
+                                if (tok.Length < 5 || !TryCoord(tok[2], out c.A) || !TryCoord(tok[3], out c.B) || !TryHex(tok[4], out c.Rgb))
                                     return Fail("wait color x y 색코드 (예: wait color 800 450 FF8800)", i, out err, out errLine);
                                 if (tok.Length >= 6 && !TryNum(tok[5], out c.Timeout)) return Fail("최대 기다릴 시간(ms)은 숫자로 써요", i, out err, out errLine);
                                 break;
@@ -237,15 +282,17 @@ namespace KeyFlow
                             if (tok.Length > k && BtnWord(tok[k]) != null) { c.Btn = BtnWord(tok[k]); k++; }
                             if (op != "mdown" && op != "mup" && tok.Length > k + 1 && IsImageWord(tok[k]))
                             {
+                                if (op == "rclick") c.Btn = "right";
                                 c.Op = "clickimg"; c.Name = ImgName(tok[k + 1]);
-                                if (tok.Length > k + 2 && BtnWord(tok[k + 2]) != null) c.Btn = BtnWord(tok[k + 2]);
+                                string oe = ParseImageOptions(tok, k + 2, c, false, true);
+                                if (oe != null) return Fail(oe, i, out err, out errLine);
                                 break;
                             }
                             var nums = new List<int>();
                             for (; k < tok.Length; k++)
                             {
                                 int n;
-                                if (!TryNum(tok[k], out n)) return Fail("숫자가 아니에요: " + tok[k], i, out err, out errLine);
+                                if (!TryCoord(tok[k], out n)) return Fail("숫자가 아니에요: " + tok[k], i, out err, out errLine);
                                 nums.Add(n);
                             }
                             if (op == "rclick") c.Op = "click";
@@ -253,17 +300,37 @@ namespace KeyFlow
                             if (nums.Count == 1)
                             {
                                 if (c.Op != "click") return Fail("위치는 x y 두 숫자로 써요", i, out err, out errLine);
+                                if (nums[0] < 0) return Fail("누르는 시간은 0 이상이에요", i, out err, out errLine);
                                 c.C = nums[0];
                             }
                             else if (nums.Count == 2) { c.HasPos = true; c.A = nums[0]; c.B = nums[1]; }
-                            else if (nums.Count == 3 && c.Op == "click") { c.HasPos = true; c.A = nums[0]; c.B = nums[1]; c.C = nums[2]; }
+                            else if (nums.Count == 3 && c.Op == "click")
+                            {
+                                if (nums[2] < 0) return Fail("누르는 시간은 0 이상이에요", i, out err, out errLine);
+                                c.HasPos = true; c.A = nums[0]; c.B = nums[1]; c.C = nums[2];
+                            }
                             else if (nums.Count > 2) return Fail("숫자가 너무 많아요 (예: click 800 450)", i, out err, out errLine);
                             break;
                         }
                     case "move":
                         {
-                            if (tok.Length != 3 || !TryNum(tok[1], out c.A) || !TryNum(tok[2], out c.B))
+                            if (tok.Length != 3 || !TryCoord(tok[1], out c.A) || !TryCoord(tok[2], out c.B))
                                 return Fail("move 뒤에 x y 를 써요 (예: move 800 450)", i, out err, out errLine);
+                            break;
+                        }
+                    case "scroll":
+                        {
+                            int dir = tok.Length >= 2 ? ScrollDir(tok[1]) : 0;
+                            if (dir == 0) return Fail("scroll up 또는 scroll down 으로 써요 (예: scroll down 3)", i, out err, out errLine);
+                            int n = 1, k = 2;
+                            if (tok.Length > k && tok.Length != k + 2) { if (!TryNum(tok[k], out n) || n == 0) return Fail("스크롤 칸 수는 1 이상의 숫자예요", i, out err, out errLine); k++; }
+                            if (tok.Length == k + 2)
+                            {
+                                if (!TryCoord(tok[k], out c.A) || !TryCoord(tok[k + 1], out c.B)) return Fail("위치는 x y 두 숫자로 써요", i, out err, out errLine);
+                                c.HasPos = true; k += 2;
+                            }
+                            if (tok.Length != k) return Fail("scroll down 3 또는 scroll down 3 800 450 처럼 써요", i, out err, out errLine);
+                            c.Count = dir * Math.Min(n, 100);
                             break;
                         }
                     case "break":
@@ -288,12 +355,13 @@ namespace KeyFlow
                             if (tok.Length > k + 1 && IsImageWord(tok[k]))
                             {
                                 c.Cond = "image"; c.Name = ImgName(tok[k + 1]);
-                                if (tok.Length > k + 2) return Fail("if image 이름 { 처럼 써요", i, out err, out errLine);
+                                string oe = ParseImageOptions(tok, k + 2, c, false, false);
+                                if (oe != null) return Fail(oe, i, out err, out errLine);
                             }
                             else if (tok.Length > k && IsColorWord(tok[k]))
                             {
                                 c.Cond = "color"; c.Tol = 12;
-                                if (tok.Length < k + 4 || !TryNum(tok[k + 1], out c.A) || !TryNum(tok[k + 2], out c.B) || !TryHex(tok[k + 3], out c.Rgb))
+                                if (tok.Length < k + 4 || !TryCoord(tok[k + 1], out c.A) || !TryCoord(tok[k + 2], out c.B) || !TryHex(tok[k + 3], out c.Rgb))
                                     return Fail("if color x y 색코드 { (예: if color 800 450 FF8800 {)", i, out err, out errLine);
                                 if (tok.Length > k + 4 && !TryNum(tok[k + 4], out c.Tol)) return Fail("색 허용 오차는 숫자로 써요", i, out err, out errLine);
                             }

@@ -55,12 +55,7 @@ namespace KeyFlow
         bool IsHotkeyVk(int vk)
         {
             if ((hkPlay != null && hkPlay.Vk == vk) || (hkRec != null && hkRec.Vk == vk)) return true;
-            foreach (var m in store.Macros)
-            {
-                if (string.IsNullOrEmpty(m.Hotkey)) continue;
-                var h = Hotkey.Parse(m.Hotkey);
-                if (h != null && h.Vk == vk) return true;
-            }
+            foreach (var kv in macroHotkeys) if (kv.Value.Vk == vk) return true;
             return false;
         }
 
@@ -90,13 +85,11 @@ namespace KeyFlow
             if (hkRec != null && hkRec.Matches(vk, c, s, a)) { BeginInvoke(new Action(HotkeyRec)); return true; }
             if (!recording)
             {
-                foreach (var m in store.Macros)
+                foreach (var kv in macroHotkeys)
                 {
-                    if (string.IsNullOrEmpty(m.Hotkey)) continue;
-                    var h = Hotkey.Parse(m.Hotkey);
-                    if (h != null && h.Matches(vk, c, s, a))
+                    if (kv.Value.Matches(vk, c, s, a))
                     {
-                        var mm = m;
+                        var mm = kv.Key;
                         BeginInvoke(new Action(() => MacroHotkey(mm)));
                         return true;
                     }
@@ -142,6 +135,12 @@ namespace KeyFlow
                             case 0x205: btn = "right"; break;
                             case 0x207: btn = "middle"; down = true; break;
                             case 0x208: btn = "middle"; break;
+                        }
+                        if (msg == 0x020A)
+                        {
+                            int delta = (short)((m.mouseData >> 16) & 0xFFFF);
+                            bool overSelf = Visible && WindowState != FormWindowState.Minimized && Bounds.Contains(m.pt.X, m.pt.Y);
+                            if (delta != 0 && !overSelf) RecScroll(delta > 0 ? 1 : -1, m.pt.X, m.pt.Y, m.time);
                         }
                         if (btn != null)
                         {
@@ -203,6 +202,17 @@ namespace KeyFlow
             var src = rec[idx];
             if (idx == rec.Count - 1) { src.Kind = "tap"; src.Hold = (int)Math.Max(1u, t - dt); lastT = t; }
             else RecAdd(new RecItem { Mouse = src.Mouse, Kind = "up", Vk = src.Vk, Btn = src.Btn, X = src.X, Y = src.Y }, t);
+        }
+
+        void RecScroll(int dir, int x, int y, uint t)
+        {
+            if (rec.Count > 0 && hasLast)
+            {
+                var last = rec[rec.Count - 1];
+                if (last.Kind == "scroll" && Math.Sign(last.Clicks) == dir && t - lastT < 400 && Math.Abs(last.X - x) < 40 && Math.Abs(last.Y - y) < 40)
+                { last.Clicks += dir; lastT = t; return; }
+            }
+            RecAdd(new RecItem { Mouse = true, Kind = "scroll", Clicks = dir, X = x, Y = y }, t);
         }
 
         void RecKeyDown(int vk, uint t)
@@ -271,7 +281,8 @@ namespace KeyFlow
                 else
                 {
                     string b = it.Btn == "left" ? "" : it.Btn + " ";
-                    if (it.Kind == "tap") sb.Append("click " + b + it.X + " " + it.Y + (it.Hold >= 150 ? " " + Round10(it.Hold) : "") + "\n");
+                    if (it.Kind == "scroll") sb.Append("scroll " + (it.Clicks > 0 ? "up " : "down ") + Math.Abs(it.Clicks) + " " + it.X + " " + it.Y + "\n");
+                    else if (it.Kind == "tap") sb.Append("click " + b + it.X + " " + it.Y + (it.Hold >= 150 ? " " + Round10(it.Hold) : "") + "\n");
                     else sb.Append((it.Kind == "down" ? "mdown " : "mup ") + b + it.X + " " + it.Y + "\n");
                 }
                 if (it.Delay >= 5) sb.Append("wait " + Round10(it.Delay) + "\n");

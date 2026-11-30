@@ -67,11 +67,11 @@ namespace KeyFlow
             {
                 IntPtr h = FindTargetWindow(store.Target, store.TargetTitle);
                 if (h == IntPtr.Zero) { Flash("'" + tname + "' 창을 못 찾았어요. 켜져 있는지 확인하세요.", RedText, 5000); return; }
-                var bg = new BgOut(h, tname); bg.Activate(); o = bg;
+                o = new BgOut(h, tname);
             }
             else
             {
-                o = new FgOut();
+                o = new FgOut(store.PauseWhenAway);
                 if (fromOurWindow && lastOtherFg != IntPtr.Zero && Native.IsWindow(lastOtherFg)) fgTarget = lastOtherFg;
             }
 
@@ -138,12 +138,47 @@ namespace KeyFlow
 
         volatile string errorFromThread;
 
+        static bool IsInputOp(string op)
+        {
+            switch (op)
+            {
+                case "press": case "down": case "up": case "click": case "mdown": case "mup":
+                case "move": case "type": case "scroll": case "clickimg":
+                    return true;
+            }
+            return false;
+        }
+
+        /// 입력을 보내면 안 되는 동안(다른 창으로 감 등) 기다림.
+        /// 기다리는 동안 눌려 있던 키/버튼은 떼어 두고, 돌아오면 다시 누름.
+        int WaitUntilAllowed(IOut o, HashSet<int> heldK, HashSet<string> heldB)
+        {
+            if (!o.Blocked()) return R_OK;
+            var keys = heldK.ToList(); var btns = heldB.ToList();
+            foreach (var k in keys) o.Key(k, true);
+            foreach (var b in btns) o.Btn(b, true, false, 0, 0);
+            while (o.Blocked())
+            {
+                threadStatus = "⏸ 일시정지 · " + o.BlockedReason;
+                if (Sleep(150)) return R_STOP;
+            }
+            threadStatus = null;
+            foreach (var k in keys) o.Key(k, false);
+            foreach (var b in btns) o.Btn(b, false, false, 0, 0);
+            return Sleep(100) ? R_STOP : R_OK;   // 창이 다시 활성화된 직후 입력을 놓치지 않게 잠깐 대기
+        }
+
         int Exec(List<Cmd> cmds, IOut o, HashSet<int> heldK, HashSet<string> heldB)
         {
             foreach (var c in cmds)
             {
                 if (stopEvt.WaitOne(0)) return R_STOP;
                 playLine = c.Line;
+                if (IsInputOp(c.Op))
+                {
+                    int g = WaitUntilAllowed(o, heldK, heldB);
+                    if (g != R_OK) return g;
+                }
                 switch (c.Op)
                 {
                     case "press":
@@ -172,6 +207,7 @@ namespace KeyFlow
                     case "mup": o.Btn(c.Btn, true, c.HasPos, c.A, c.B); heldB.Remove(c.Btn); break;
                     case "move": o.Move(c.A, c.B); break;
                     case "type": o.Type(c.Text); break;
+                    case "scroll": o.Scroll(c.Count, c.HasPos, c.A, c.B); break;
                     case "break": return R_BREAK;
                     case "stop": return R_END;
                     case "loop":
@@ -213,7 +249,7 @@ namespace KeyFlow
                     case "clickimg":
                         {
                             int x, y;
-                            if (FindImage(c.Name, o, out x, out y))
+                            if (FindImage(c, o, out x, out y))
                             {
                                 o.Btn(c.Btn, false, true, x, y); heldB.Add(c.Btn);
                                 if (Sleep(40)) return R_STOP;
@@ -226,27 +262,36 @@ namespace KeyFlow
             return R_OK;
         }
 
-        Pix CaptureFor(IOut o)
+        /// 이미지 검색용 화면: 백그라운드면 대상 창을 직접 캡처, 아니면 화면. 영역(in …)이 있으면 그 부분만.
+        Pix CaptureFor(IOut o, Cmd c)
         {
             Pix p = null;
-            if (o.Window != IntPtr.Zero) p = Vision.CaptureWindow(o.Window);
-            if (p == null) p = Vision.CaptureScreen(SystemInformation.VirtualScreen);
-            return p;
+            var region = c.HasRegion ? new Rectangle(c.RX, c.RY, c.RW, c.RH) : Rectangle.Empty;
+            if (o.Window != IntPtr.Zero)
+            {
+                p = Vision.CaptureWindow(o.Window);
+                if (p != null && c.HasRegion) p = Vision.Crop(p, region);
+                if (p != null) return p;
+            }
+            var screen = SystemInformation.VirtualScreen;
+            var r = c.HasRegion ? Rectangle.Intersect(screen, region) : screen;
+            if (r.Width <= 0 || r.Height <= 0) return null;
+            return Vision.CaptureScreen(r);
         }
 
-        bool FindImage(string name, IOut o, out int x, out int y)
+        bool FindImage(Cmd c, IOut o, out int x, out int y)
         {
             x = y = 0;
-            var tpl = Vision.Load(Path.Combine(runImgDir, name));
-            var hay = CaptureFor(o);
-            return Vision.Find(hay, tpl, runImageTol, out x, out y);
+            var tpl = Vision.Load(Path.Combine(runImgDir, c.Name));
+            var hay = CaptureFor(o, c);
+            return hay != null && Vision.Find(hay, tpl, runImageTol, out x, out y);
         }
 
         bool Check(Cmd c, IOut o)
         {
             if (c.Cond == "image" || c.Op == "waitimg")
             {
-                int x, y; return FindImage(c.Name, o, out x, out y);
+                int x, y; return FindImage(c, o, out x, out y);
             }
             // color
             int px;

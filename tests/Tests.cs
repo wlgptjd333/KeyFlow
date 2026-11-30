@@ -17,6 +17,7 @@ class LogForm : Form
         if (msg == 0x100 || msg == 0x101)
             Log.Add((msg == 0x100 ? "down " : "up ") + KeyNames.Name(m.WParam.ToInt32()));
         if (msg == 0x102) Log.Add("char " + (char)m.WParam.ToInt32());
+        if (msg == 0x20A) Log.Add("wheel " + (short)((m.WParam.ToInt64() >> 16) & 0xFFFF));
         if (msg == 0x201 || msg == 0x202 || msg == 0x204)
         {
             int lp = m.LParam.ToInt32();
@@ -80,6 +81,50 @@ static class T
         Check(ScriptParser.Parse("press EE", 50, out err, out el) == null && el == 0, "bad key: " + err);
         Check(ScriptParser.Parse("loop 2 {\npress E", 50, out err, out el) == null && el == 0, "unclosed loop: " + err);
 
+        // v1.1: 음수 좌표(왼쪽 모니터), 스크롤, 이미지 검색 영역
+        var v11 = ScriptParser.Parse(
+            "click -1200 300\nmove -5,-6\nif color -10 20 FF0000 {\n}\n" +
+            "scroll down\nscroll up 3\nscroll down 2 800 450\nscroll up 800,450\n" +
+            "wait image a.png in 0 0 800 600 3000\nclick image b.png right in -1920 0 0 1080\nif not image c.png in 10 10 200 200 {\n}", 50, out err, out el);
+        Check(v11 != null, "v1.1 script parses (" + err + " @" + (el + 1) + ")");
+        if (v11 != null)
+        {
+            Check(v11[0].HasPos && v11[0].A == -1200 && v11[0].B == 300, "negative click coords (left monitor)");
+            Check(v11[1].A == -5 && v11[1].B == -6, "negative move coords with comma");
+            Check(v11[2].A == -10 && v11[2].Cond == "color", "negative color coords");
+            Check(v11[3].Op == "scroll" && v11[3].Count == -1 && !v11[3].HasPos, "scroll down (1)");
+            Check(v11[4].Count == 3, "scroll up 3");
+            Check(v11[5].Count == -2 && v11[5].HasPos && v11[5].A == 800 && v11[5].B == 450, "scroll down 2 at position");
+            Check(v11[6].Count == 1 && v11[6].HasPos && v11[6].A == 800, "scroll up at position (count omitted)");
+            Check(v11[7].HasRegion && v11[7].RX == 0 && v11[7].RW == 800 && v11[7].RH == 600 && v11[7].Timeout == 3000, "wait image in region + timeout");
+            Check(v11[8].Op == "clickimg" && v11[8].Btn == "right" && v11[8].HasRegion && v11[8].RX == -1920 && v11[8].RW == 1920, "click image right in region");
+            Check(v11[9].Not && v11[9].HasRegion && v11[9].RW == 190, "if not image in region");
+        }
+        Check(ScriptParser.Parse("scroll sideways 3", 50, out err, out el) == null, "bad scroll direction: " + err);
+        Check(ScriptParser.Parse("wait image a.png in 0 0 800", 50, out err, out el) == null, "incomplete region: " + err);
+        Check(ScriptParser.Parse("click 800 450 -30", 50, out err, out el) == null, "negative hold rejected: " + err);
+
+        // v1.1: 다른 창으로 가면 자동 일시정지 (실제 포커스를 바꾸지 않고 가짜 창으로 검사)
+        {
+            IntPtr fakeFg = (IntPtr)1;
+            var pids = new Dictionary<IntPtr, uint> { { (IntPtr)1, 100 }, { (IntPtr)2, 200 }, { (IntPtr)3, 999 }, { (IntPtr)4, 100 } };
+            var gate = new FgOut(true, 999, () => fakeFg, h => pids[h], h => "game");
+            Check(!gate.Blocked(), "pause: first window becomes the target");
+            fakeFg = (IntPtr)2;
+            Check(gate.Blocked() && gate.BlockedReason.Contains("game"), "pause: switching to another app pauses (" + gate.BlockedReason + ")");
+            fakeFg = (IntPtr)4;
+            Check(!gate.Blocked(), "pause: another window of the same app is fine");
+            fakeFg = (IntPtr)3;
+            Check(gate.Blocked(), "pause: never types into KeyFlow itself");
+            fakeFg = (IntPtr)1;
+            Check(!gate.Blocked(), "pause: resumes when back on the target");
+            var noGate = new FgOut(false, 999, () => fakeFg, h => pids[h], h => "x");
+            fakeFg = (IntPtr)2; noGate.Blocked(); fakeFg = (IntPtr)1;
+            Check(!noGate.Blocked(), "pause off: any app is allowed");
+            fakeFg = (IntPtr)3;
+            Check(noGate.Blocked(), "pause off: still never types into KeyFlow itself");
+        }
+
         // ── 이미지 찾기 ──
         var rnd = new Random(7);
         using (var hayBmp = new Bitmap(800, 500))
@@ -99,6 +144,19 @@ static class T
             bool found = Vision.Find(hay, tpl, 30, out cx, out cy);
             Check(found && cx == 100 + 523 + 20 && cy == 200 + 311 + 15, "image found at right spot (" + cx + "," + cy + ") in " + sw.ElapsedMilliseconds + "ms");
             Check(!Vision.Find(hay, tpl, 2, out cx, out cy), "strict tolerance rejects noisy template");
+
+            // 마지막 위치를 먼저 보는 빠른 경로: 같은 화면을 다시 찾으면 거의 즉시
+            Vision.Find(hay, tpl, 30, out cx, out cy);
+            sw.Restart();
+            for (int i = 0; i < 20; i++) Vision.Find(hay, tpl, 30, out cx, out cy);
+            Check(cx == 643 && sw.ElapsedMilliseconds < 20, "repeat search uses last-hit fast path (20 searches in " + sw.ElapsedMilliseconds + "ms)");
+
+            // 영역 자르기: 영역 안이면 찾고, 영역 밖이면 못 찾음
+            var inside = Vision.Crop(hay, new Rectangle(600, 480, 120, 80));
+            var outside = Vision.Crop(hay, new Rectangle(100, 200, 300, 200));
+            Check(inside != null && Vision.Find(inside, tpl, 30, out cx, out cy) && cx == 643 && cy == 526, "search inside region finds it");
+            Check(outside != null && !Vision.Find(outside, tpl, 30, out cx, out cy), "search outside region does not");
+            Check(Vision.Crop(hay, new Rectangle(5000, 5000, 10, 10)) == null, "region off-screen gives null");
             tplBmp.Dispose();
         }
         if (ci)

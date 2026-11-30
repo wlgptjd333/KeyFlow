@@ -56,6 +56,7 @@ namespace KeyFlow
         Native.HookProc kbProc, msProc;
         readonly HashSet<int> phys = new HashSet<int>();
         Hotkey hkPlay, hkRec, hkPos;
+        List<KeyValuePair<Macro, Hotkey>> macroHotkeys = new List<KeyValuePair<Macro, Hotkey>>();   // 매크로별 단축키 (미리 파싱)
 
         // 키/위치 입력 받기
         Action<int, bool, bool, bool> captureCb; bool captureCombo; string captureHint;
@@ -412,6 +413,7 @@ namespace KeyFlow
             m.Items.Add("오래 누르기  (press E 1000)", null, (s, e) => InsertLine("press E 1000"));
             m.Items.Add("랜덤 대기  (wait 100 300)", null, (s, e) => InsertLine("wait 100 300"));
             m.Items.Add("오른쪽 클릭  (click right)", null, (s, e) => InsertLine("click right"));
+            m.Items.Add("마우스 휠  (scroll down 3)", null, (s, e) => InsertLine("scroll down 3"));
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("반복 빠져나가기  (break)", null, (s, e) => InsertLine("break"));
             m.Items.Add("매크로 끝내기  (stop)", null, (s, e) => InsertLine("stop"));

@@ -20,7 +20,7 @@ namespace KeyFlow
         [STAThread]
         static void Main()
         {
-            try { Native.SetProcessDPIAware(); } catch { }
+            Native.EnableDpiAwareness();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool created;

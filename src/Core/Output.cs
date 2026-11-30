@@ -15,17 +15,64 @@ namespace KeyFlow
         void Key(int vk, bool up);
         void Move(int x, int y);
         void Btn(string b, bool up, bool hasPos, int x, int y);
+        void Scroll(int clicks, bool hasPos, int x, int y);
         void Type(string text);
+        /// 지금 입력을 보내면 안 되는 상태인지 (예: 다른 창으로 전환함). 참이면 실행기가 기다림.
+        bool Blocked();
+        string BlockedReason { get; }
         IntPtr Window { get; }
         string Describe();
     }
 
     /// 일반: 실제 키보드/마우스처럼 (지금 켜진 창이 받음)
+    /// PauseWhenAway 이면 처음 입력한 창(게임 등)의 프로세스가 활성일 때만 보내고,
+    /// 사용자가 다른 창으로 가면 입력을 멈춤 → 다른 프로그램에 키가 새지 않음.
     class FgOut : IOut
     {
+        readonly uint selfPid;
+        readonly bool pauseWhenAway;
+        uint gatePid;
+        string gateTitle = "";
+        string reason = "";
+
+        // 테스트에서 실제 포커스를 바꾸지 않고 검사할 수 있도록 바꿔 끼울 수 있게 둠
+        readonly Func<IntPtr> foreground;
+        readonly Func<IntPtr, uint> processOf;
+        readonly Func<IntPtr, string> titleOf;
+
+        public FgOut(bool pauseWhenAway)
+            : this(pauseWhenAway, (uint)System.Diagnostics.Process.GetCurrentProcess().Id,
+                   Native.GetForegroundWindow, Native.ProcessOf, Native.WindowTitle) { }
+
+        public FgOut(bool pauseWhenAway, uint selfPid, Func<IntPtr> foreground, Func<IntPtr, uint> processOf, Func<IntPtr, string> titleOf)
+        {
+            this.pauseWhenAway = pauseWhenAway;
+            this.selfPid = selfPid;
+            this.foreground = foreground; this.processOf = processOf; this.titleOf = titleOf;
+        }
+
         public IntPtr Window { get { return IntPtr.Zero; } }
+        public string BlockedReason { get { return reason; } }
+
+        public bool Blocked()
+        {
+            IntPtr fg = foreground();
+            if (fg == IntPtr.Zero) { reason = "활성 창이 없어요"; return true; }
+            uint pid = processOf(fg);
+            if (pid == selfPid) { reason = "KeyFlow 창에는 입력하지 않아요 — 매크로를 쓸 창을 클릭하세요"; return true; }
+            if (!pauseWhenAway) return false;
+            if (gatePid == 0) { gatePid = pid; gateTitle = titleOf(fg); return false; }
+            if (pid != gatePid) { reason = "'" + gateTitle + "' 창으로 돌아가면 이어서 해요"; return true; }
+            return false;
+        }
 
         public void Key(int vk, bool up) { Native.SendKeyRaw(vk, up); }
+
+        public void Scroll(int clicks, bool hasPos, int x, int y)
+        {
+            if (hasPos) Move(x, y);
+            Native.SendWheel(clicks);
+        }
 
         public void Move(int x, int y)
         {
@@ -64,11 +111,15 @@ namespace KeyFlow
         readonly IntPtr h; readonly string name;
         public BgOut(IntPtr hwnd, string procName) { h = hwnd; name = procName; }
         public IntPtr Window { get { return h; } }
+        public string BlockedReason { get { return "'" + name + "' 창이 닫혔어요"; } }
+        public bool Blocked() { return !Native.IsWindow(h); }
 
-        public void Activate()
+        public void Scroll(int clicks, bool hasPos, int x, int y)
         {
-            Native.PostMessage(h, 0x0006, (IntPtr)1, IntPtr.Zero);
-            Native.PostMessage(h, 0x0007, IntPtr.Zero, IntPtr.Zero);
+            var p = new Native.POINT();
+            if (hasPos) { p.X = x; p.Y = y; } else Native.GetCursorPos(out p);
+            int wp = unchecked((int)((uint)(ushort)(short)(clicks * 120) << 16));
+            Native.PostMessage(h, 0x020A, (IntPtr)wp, (IntPtr)unchecked((int)(((uint)(ushort)p.Y << 16) | (ushort)p.X)));
         }
 
         public void Key(int vk, bool up)

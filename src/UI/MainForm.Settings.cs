@@ -23,11 +23,18 @@ namespace KeyFlow
             hkPlay = Hotkey.Parse(store.HotPlay);
             hkRec = Hotkey.Parse(store.HotRec);
             hkPos = Hotkey.Parse(store.HotPos);
+            var list = new List<KeyValuePair<Macro, Hotkey>>();
+            foreach (var m in store.Macros)
+            {
+                var h = string.IsNullOrEmpty(m.Hotkey) ? null : Hotkey.Parse(m.Hotkey);
+                if (h != null) list.Add(new KeyValuePair<Macro, Hotkey>(m, h));
+            }
+            macroHotkeys = list;
         }
 
         void ShowSettings()
         {
-            var f = DarkDialog("설정", 460, 386);
+            var f = DarkDialog("설정", 520, 420);
             f.Controls.Add(Lbl("단축키 — 칸을 누른 다음 원하는 키를 누르세요 (Ctrl/Shift/Alt 조합 가능)", Muted, fSmall, 18, 14));
             Func<string> getPlay = () => store.HotPlay; Func<string> getRec = () => store.HotRec; Func<string> getPos = () => store.HotPos;
             AddHotkeyRow(f, "시작 / 정지", 40, getPlay, v => store.HotPlay = v);
@@ -53,9 +60,15 @@ namespace KeyFlow
             chk.CheckedChanged += (s, e) => { store.TopMost = chk.Checked; TopMost = chk.Checked; f.TopMost = chk.Checked; MarkDirty(); };
             f.Controls.Add(chk);
 
-            f.Controls.Add(Lbl("매크로마다 따로 켜는 단축키는 위쪽 '단축키' 버튼에서 정해요", Muted, fSmall, 18, 302));
+            var chkPause = new CheckBox(); chkPause.Text = "시작한 창이 활성일 때만 입력 (다른 창으로 가면 자동 일시정지)"; chkPause.Checked = store.PauseWhenAway;
+            chkPause.ForeColor = TextC; chkPause.Font = fUi; chkPause.AutoSize = true; chkPause.Location = new Point(S(18), S(298)); chkPause.FlatStyle = FlatStyle.Flat;
+            chkPause.CheckedChanged += (s, e) => { store.PauseWhenAway = chkPause.Checked; MarkDirty(); };
+            tip.SetToolTip(chkPause, "켜 두면 매크로를 쓰다가 브라우저 등 다른 창으로 가도 그쪽에 키가 들어가지 않아요.\n원래 창으로 돌아오면 이어서 실행해요. (일반 모드에서만)");
+            f.Controls.Add(chkPause);
 
-            var close = Btn("닫기", Accent, Color.White, 100, 34, fUi); close.Location = new Point(S(342), S(334));
+            f.Controls.Add(Lbl("매크로마다 따로 켜는 단축키는 위쪽 '단축키' 버튼에서 정해요", Muted, fSmall, 18, 336));
+
+            var close = Btn("닫기", Accent, Color.White, 100, 34, fUi); close.Location = new Point(S(342), S(368));
             close.DialogResult = DialogResult.OK;
             f.Controls.Add(close); f.AcceptButton = close;
             f.FormClosed += (s, e) => { captureCb = null; };
@@ -122,6 +135,8 @@ click right        오른쪽 클릭
 click 800 450 500  0.5초 꾹 누르는 클릭
 move 800 450       마우스만 이동
 mdown / mup        마우스 버튼 누른 채로 / 떼기
+scroll down 3      휠 아래로 3칸 (scroll up 3 = 위로)
+scroll down 3 800 450   그 위치에서 휠
 
 ■ 반복
 loop 5 {           안쪽을 5번 반복 (loop 0 = 무한)
@@ -145,6 +160,9 @@ if not image 버튼.png {      안 보일 때만 실행
 if color 800 450 FF8800 {    그 위치 색이 맞을 때만 실행 ('색 찍기' + F9)
 }
 wait color 800 450 FF8800    그 색이 될 때까지 기다리기
+
+이미지 명령 뒤에 in x1 y1 x2 y2 를 붙이면 그 영역에서만 찾아서 더 빨라요
+wait image 버튼.png in 0 0 800 600
 
 ■ 기타
 # 메모                       # 뒤는 실행 안 됨
@@ -171,7 +189,8 @@ wait 300
 
 ■ 입력 보낼 곳
 일반          지금 켜진 창에 입력. 게임 포함 어디서나 동작해요.
-              그동안은 다른 작업을 하면 안 돼요.
+              다른 창으로 가면 자동으로 일시정지하고, 돌아오면 이어서 해요.
+              (다른 창에 키가 새지 않음 · 설정에서 끌 수 있음)
 백그라운드    다른 작업을 하는 동안 특정 창에만 입력을 보내요.
               메모장 같은 일반 프로그램에서만 동작해요.
               게임은 활성 창일 때만 입력을 받아서 반응하지 않아요.";

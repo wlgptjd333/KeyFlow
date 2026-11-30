@@ -16,6 +16,8 @@ namespace KeyFlow
         public int[] D;
         public int Opaque;
         public int[] Samples;   // 빠른 비교용 픽셀 위치
+        public bool HasLast;    // 마지막으로 찾은 위치 (화면 좌표, 왼쪽 위)
+        public int LastX, LastY;
     }
 
     static class Vision
@@ -119,14 +121,40 @@ namespace KeyFlow
             d = (a & 255) - (b & 255); return d <= tol && d >= -tol;
         }
 
+        /// hay 안의 (x, y) 에 템플릿이 그대로 있는지 전체 비교
+        static bool MatchAt(Pix hay, Pix tpl, int tol, int x, int y)
+        {
+            int tw = tpl.W, th = tpl.H, hw = hay.W;
+            if (x < 0 || y < 0 || x + tw > hay.W || y + th > hay.H) return false;
+            int[] T = tpl.D, Hd = hay.D;
+            int maxMiss = tpl.Opaque / 25, miss = 0;
+            for (int ty = 0; ty < th; ty++)
+            {
+                int hb = (y + ty) * hw + x, tb = ty * tw;
+                for (int tx = 0; tx < tw; tx++)
+                {
+                    int t = T[tb + tx];
+                    if (((t >> 24) & 0xFF) < 128) continue;
+                    if (!Near(Hd[hb + tx], t, tol) && ++miss > maxMiss) return false;
+                }
+            }
+            return true;
+        }
+
         /// tol: 색 차이 허용(0~255). 픽셀 4% 까지는 달라도 찾은 걸로 봄.
+        /// 마지막으로 찾은 위치를 먼저 확인해서, 화면이 안 바뀌었으면 거의 바로 끝남.
         public static bool Find(Pix hay, Pix tpl, int tol, out int cx, out int cy)
         {
             cx = cy = 0;
             int tw = tpl.W, th = tpl.H, hw = hay.W;
             if (tpl.Opaque == 0 || tw > hay.W || th > hay.H) return false;
+
+            if (tpl.HasLast && MatchAt(hay, tpl, tol, tpl.LastX - hay.OX, tpl.LastY - hay.OY))
+            {
+                cx = tpl.LastX + tw / 2; cy = tpl.LastY + th / 2; return true;
+            }
+
             int[] T = tpl.D, Hd = hay.D, S = tpl.Samples;
-            int maxMiss = tpl.Opaque / 25;
             int s0 = S[0], s0x = s0 % tw, s0y = s0 / tw, a0 = T[s0];
             for (int y = 0; y <= hay.H - th; y++)
             {
@@ -141,22 +169,25 @@ namespace KeyFlow
                         if (!Near(Hd[(y + si / tw) * hw + x + si % tw], T[si], tol) && ++miss > 1) break;
                     }
                     if (miss > 1) continue;
-                    miss = 0;
-                    bool ok = true;
-                    for (int ty = 0; ty < th && ok; ty++)
+                    if (MatchAt(hay, tpl, tol, x, y))
                     {
-                        int hb = (y + ty) * hw + x, tb = ty * tw;
-                        for (int tx = 0; tx < tw; tx++)
-                        {
-                            int t = T[tb + tx];
-                            if (((t >> 24) & 0xFF) < 128) continue;
-                            if (!Near(Hd[hb + tx], t, tol) && ++miss > maxMiss) { ok = false; break; }
-                        }
+                        tpl.HasLast = true; tpl.LastX = hay.OX + x; tpl.LastY = hay.OY + y;
+                        cx = tpl.LastX + tw / 2; cy = tpl.LastY + th / 2; return true;
                     }
-                    if (ok) { cx = hay.OX + x + tw / 2; cy = hay.OY + y + th / 2; return true; }
                 }
             }
             return false;
+        }
+
+        /// 화면 좌표 영역만 잘라냄 (겹치는 부분이 없으면 null)
+        public static Pix Crop(Pix src, Rectangle screenRect)
+        {
+            var r = Rectangle.Intersect(new Rectangle(src.OX, src.OY, src.W, src.H), screenRect);
+            if (r.Width <= 0 || r.Height <= 0) return null;
+            var p = new Pix { W = r.Width, H = r.Height, OX = r.X, OY = r.Y, D = new int[r.Width * r.Height] };
+            for (int y = 0; y < r.Height; y++)
+                Array.Copy(src.D, (r.Y - src.OY + y) * src.W + (r.X - src.OX), p.D, y * r.Width, r.Width);
+            return p;
         }
     }
 

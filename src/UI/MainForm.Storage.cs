@@ -154,6 +154,7 @@ namespace KeyFlow
             if (playing && playingMacro == Cur) { Flash("실행 중인 매크로는 지울 수 없어요", WarnText, 3000); return; }
             if (MessageBox.Show(this, "'" + Cur.Name + "' 매크로를 지울까요?", "삭제", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             store.Macros.RemoveAt(store.Selected);
+            ApplyHotkeys();
             if (store.Macros.Count == 0) store.Macros.Add(DefaultMacro());
             store.Selected = Math.Max(0, Math.Min(store.Selected, store.Macros.Count - 1));
             RefreshMacroCombo(); LoadMacroToUi(); MarkDirty();
@@ -166,11 +167,11 @@ namespace KeyFlow
             BeginCapture(true, "'" + target.Name + "' 전용 단축키를 누르세요 · Delete = 없애기 · Esc = 취소", (vk, c, sh, a) =>
             {
                 if (vk < 0) { UpdateButtons(); return; }
-                if (vk == 0x2E || vk == 0x08) { target.Hotkey = ""; RefreshMacroCombo(); UpdateButtons(); MarkDirty(); Flash("단축키를 없앴어요", Muted, 2500); return; }
+                if (vk == 0x2E || vk == 0x08) { target.Hotkey = ""; ApplyHotkeys(); RefreshMacroCombo(); UpdateButtons(); MarkDirty(); Flash("단축키를 없앴어요", Muted, 2500); return; }
                 string hk = Hotkey.Format(vk, c, sh, a);
                 string clash = HotkeyOwner(hk, target);
                 if (clash != null) { Flash(hk + " 는 이미 '" + clash + "' 에 쓰고 있어요", WarnText, 4000); UpdateButtons(); return; }
-                target.Hotkey = hk; RefreshMacroCombo(); UpdateButtons(); MarkDirty();
+                target.Hotkey = hk; ApplyHotkeys(); RefreshMacroCombo(); UpdateButtons(); MarkDirty();
                 Flash("✓ " + hk + " 를 누르면 '" + target.Name + "' 가 켜지고 꺼져요", OkText, 4000);
             });
         }

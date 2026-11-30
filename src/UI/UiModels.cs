@@ -18,6 +18,7 @@ namespace KeyFlow
     class RecItem
     {
         public bool Mouse; public string Kind; public int Vk; public string Btn; public int X, Y; public int Hold; public int Delay;
+        public int Clicks;   // 스크롤: 양수 = 위, 음수 = 아래
     }
 
     class TargetItem

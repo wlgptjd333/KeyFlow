@@ -43,6 +43,7 @@ namespace KeyFlow
         [DllImport("kernel32.dll")] public static extern IntPtr GetModuleHandle(string name);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int val, int size);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -96,6 +97,28 @@ namespace KeyFlow
             inp.type = 0;
             inp.u.mi.dx = dx; inp.u.mi.dy = dy; inp.u.mi.dwFlags = flags;
             SendInput(1, new[] { inp }, InputSize);
+        }
+
+        /// 마우스 휠: clicks 가 양수면 위로, 음수면 아래로
+        public static void SendWheel(int clicks)
+        {
+            var inp = new INPUT();
+            inp.type = 0;
+            inp.u.mi.dwFlags = 0x0800;
+            inp.u.mi.mouseData = unchecked((uint)(clicks * 120));
+            SendInput(1, new[] { inp }, InputSize);
+        }
+
+        /// 화면 좌표를 물리 픽셀로 통일 (배율이 다른 모니터가 섞여 있어도 클릭 위치가 정확하도록)
+        public static void EnableDpiAwareness()
+        {
+            try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }
+            try { SetProcessDPIAware(); } catch { }
+        }
+
+        public static uint ProcessOf(IntPtr h)
+        {
+            uint pid; GetWindowThreadProcessId(h, out pid); return pid;
         }
 
         /// 지정한 창을 맨 앞으로 가져옴 (시작 버튼을 누른 뒤 원래 쓰던 창으로 돌아갈 때 사용)
