@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace KeyFlow
+{
+    partial class MainForm
+    {
+        // ─────────────────────── 입력 보낼 곳 ───────────────────────
+
+        class WinInfo { public IntPtr H; public string Proc; public string Title; }
+
+        static List<WinInfo> ListWindows()
+        {
+            var list = new List<WinInfo>();
+            int self = Process.GetCurrentProcess().Id;
+            var names = new Dictionary<uint, string>();
+            Native.EnumWindows((h, l) =>
+            {
+                if (!Native.IsWindowVisible(h)) return true;
+                if (Native.GetWindow(h, 4) != IntPtr.Zero) return true;              // 소유자가 있는 창(대화상자 등) 제외
+                if ((Native.GetWindowLong(h, -20) & 0x80) != 0) return true;         // 툴 윈도우 제외
+                if (Native.IsCloaked(h)) return true;
+                string title = Native.WindowTitle(h);
+                if (string.IsNullOrWhiteSpace(title)) return true;
+                uint pid; Native.GetWindowThreadProcessId(h, out pid);
+                if (pid == self) return true;
+                string proc;
+                if (!names.TryGetValue(pid, out proc))
+                {
+                    try { using (var p = Process.GetProcessById((int)pid)) proc = p.ProcessName; } catch { proc = "?"; }
+                    names[pid] = proc;
+                }
+                list.Add(new WinInfo { H = h, Proc = proc, Title = title });
+                return true;
+            }, IntPtr.Zero);
+            return list;
+        }
+
+        void RefreshTargets()
+        {
+            loading = true;
+            var items = new List<TargetItem>();
+            items.Add(new TargetItem { Proc = "" });
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var found = new List<TargetItem>();
+            foreach (var w in ListWindows())
+            {
+                string key = w.Proc == "ApplicationFrameHost" ? w.Proc + "|" + w.Title : w.Proc;
+                if (!seen.Add(key)) continue;
+                found.Add(new TargetItem { Proc = w.Proc, Title = Trunc(w.Title, 40) });
+            }
+            found = found.OrderBy(t => t.Title).ToList();
+            items.AddRange(found);
+            int idx = FindTargetIndex(items);
+            if (store.Target != "" && idx < 0)
+            {
+                items.Insert(1, new TargetItem { Proc = store.Target, Title = store.TargetTitle, Missing = true });
+                idx = 1;
+            }
+            cbTarget.Items.Clear();
+            foreach (var it in items) cbTarget.Items.Add(it);
+            cbTarget.SelectedIndex = idx < 0 ? 0 : idx;
+            loading = false;
+        }
+
+        int FindTargetIndex(List<TargetItem> items)
+        {
+            if (store.Target == "") return 0;
+            for (int i = 1; i < items.Count; i++)
+            {
+                var t = items[i];
+                if (!t.Proc.Equals(store.Target, StringComparison.OrdinalIgnoreCase)) continue;
+                if (t.Proc == "ApplicationFrameHost" && !string.Equals(Trunc(store.TargetTitle ?? "", 40), t.Title)) continue;
+                return i;
+            }
+            return -1;
+        }
+
+        static string Trunc(string s, int n) { return s.Length <= n ? s : s.Substring(0, n) + "…"; }
+
+        static IntPtr FindTargetWindow(string proc, string title)
+        {
+            if (string.IsNullOrEmpty(proc)) return IntPtr.Zero;
+            IntPtr best = IntPtr.Zero;
+            foreach (var w in ListWindows())
+            {
+                if (!w.Proc.Equals(proc, StringComparison.OrdinalIgnoreCase)) continue;
+                if (proc == "ApplicationFrameHost")
+                {
+                    if (string.Equals(Trunc(w.Title, 40), Trunc(title ?? "", 40))) return w.H;
+                    continue;
+                }
+                if (best == IntPtr.Zero) best = w.H;
+                if (title != null && w.Title == title) return w.H;
+            }
+            if (best != IntPtr.Zero) return best;
+            // 최소화된 창 등은 목록에 없을 수 있으니 프로세스로도 찾기
+            foreach (var p in Process.GetProcessesByName(proc))
+            {
+                try { if (p.MainWindowHandle != IntPtr.Zero) return p.MainWindowHandle; }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            return IntPtr.Zero;
+        }
+
+    }
+}

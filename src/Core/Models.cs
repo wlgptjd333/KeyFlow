@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace KeyFlow
+{
+    // ───────────────────────── 저장 데이터 ─────────────────────────
+    public class Macro
+    {
+        public string Name;
+        public string Script;
+        public bool Infinite;
+        public int Count;
+        public string Hotkey;      // 이 매크로 전용 시작/정지 단축키 ("" = 없음)
+        public Macro() { Name = "새 매크로"; Script = ""; Infinite = true; Count = 1; Hotkey = ""; }
+    }
+
+    public class Store
+    {
+        public List<Macro> Macros;
+        public int Selected;
+        public string HotPlay, HotRec, HotPos;
+        public bool TopMost;
+        public bool RecMouse;
+        public string Target;       // "" = 지금 켜진 창, 그 외 = 대상 프로세스 이름
+        public string TargetTitle;
+        public int DefaultHold;
+        public int ImageTol;
+        public Store()
+        {
+            Macros = new List<Macro>(); Selected = 0;
+            HotPlay = "F6"; HotRec = "F8"; HotPos = "F9";
+            TopMost = false; RecMouse = false; Target = ""; TargetTitle = "";
+            DefaultHold = 50; ImageTol = 30;
+        }
+    }
+
+}

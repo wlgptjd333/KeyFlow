@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace KeyFlow
+{
+    partial class MainForm
+    {
+        // ─────────────────────── 저장 ───────────────────────
+        static Macro DefaultMacro()
+        {
+            var m = new Macro();
+            m.Name = "예제 · 키 반복";
+            m.Infinite = true;
+            m.Script =
+                "# E F R Q 를 차례로 누르고 무한 반복해요\n" +
+                "# 키를 바꾸려면 글자만 고치면 돼요 (예: press E → press T)\n" +
+                "press E\nwait 100\n" +
+                "press F\nwait 100\n" +
+                "press R\nwait 100\n" +
+                "press Q\nwait 100\n";
+            return m;
+        }
+
+        void LoadStore()
+        {
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+            string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeyFlow");
+            var candidates = new[] { Path.Combine(exeDir, "KeyFlow.json"), Path.Combine(appData, "KeyFlow.json") };
+            store = null;
+            foreach (var p in candidates)
+            {
+                try
+                {
+                    if (File.Exists(p))
+                    {
+                        store = new JavaScriptSerializer().Deserialize<Store>(File.ReadAllText(p, Encoding.UTF8));
+                        storePath = p;
+                        break;
+                    }
+                }
+                catch { }
+            }
+            if (store == null) { store = new Store(); storePath = candidates[0]; }
+            if (store.Macros == null) store.Macros = new List<Macro>();
+            if (store.Macros.Count == 0) store.Macros.Add(DefaultMacro());
+            foreach (var m in store.Macros)
+            {
+                if (m.Script == null) m.Script = "";
+                if (m.Name == null) m.Name = "매크로";
+                if (m.Hotkey == null) m.Hotkey = "";
+            }
+            if (store.Target == null) store.Target = "";
+            if (store.TargetTitle == null) store.TargetTitle = "";
+            if (string.IsNullOrEmpty(store.HotPlay)) store.HotPlay = "F6";
+            if (string.IsNullOrEmpty(store.HotRec)) store.HotRec = "F8";
+            if (string.IsNullOrEmpty(store.HotPos)) store.HotPos = "F9";
+            if (store.DefaultHold <= 0) store.DefaultHold = 50;
+            if (store.ImageTol <= 0) store.ImageTol = 30;
+        }
+
+        void SaveStore()
+        {
+            dirty = false;
+            string json = new JavaScriptSerializer().Serialize(store);
+            try { File.WriteAllText(storePath, json, new UTF8Encoding(false)); return; }
+            catch { }
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeyFlow");
+                Directory.CreateDirectory(dir);
+                storePath = Path.Combine(dir, "KeyFlow.json");
+                File.WriteAllText(storePath, json, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        void MarkDirty() { dirty = true; dirtyTick = Environment.TickCount; }
+
+        void SaveEditorToCur() { if (ed != null) Cur.Script = ed.Text; }
+
+        // ─────────────────────── 매크로 목록 ───────────────────────
+        void RefreshMacroCombo()
+        {
+            loading = true;
+            cbMacros.Items.Clear();
+            foreach (var m in store.Macros) cbMacros.Items.Add(m.Name + (string.IsNullOrEmpty(m.Hotkey) ? "" : "   [" + m.Hotkey + "]"));
+            cbMacros.SelectedIndex = store.Selected < store.Macros.Count ? store.Selected : 0;
+            loading = false;
+        }
+
+        void LoadMacroToUi()
+        {
+            loading = true;
+            ed.Text = Cur.Script.Replace("\r\n", "\n");
+            ed.SelectAll(); ed.SelectionFont = fCode; ed.Select(0, 0);
+            ed.ClearUndo();
+            tbCount.Text = Cur.Count.ToString();
+            loading = false;
+            errLine = -1; errMsg = null; parseDirty = true; lastEditTick = 0;
+            UpdateButtons();
+            gutter.Invalidate();
+        }
+
+        void SelectMacro(Macro m)
+        {
+            int idx = store.Macros.IndexOf(m);
+            if (idx < 0 || idx == store.Selected) return;
+            SaveEditorToCur();
+            store.Selected = idx;
+            RefreshMacroCombo(); LoadMacroToUi(); MarkDirty();
+        }
+
+        void NewMacro()
+        {
+            string name = Prompt("새 매크로", "매크로 이름", "매크로 " + (store.Macros.Count + 1));
+            if (name == null) return;
+            SaveEditorToCur();
+            var m = new Macro(); m.Name = name; m.Infinite = true;
+            m.Script = "# " + name + "\npress E\nwait 100\n";
+            store.Macros.Add(m); store.Selected = store.Macros.Count - 1;
+            RefreshMacroCombo(); LoadMacroToUi(); MarkDirty();
+        }
+
+        void RenameMacro()
+        {
+            string name = Prompt("이름 바꾸기", "새 이름", Cur.Name);
+            if (name == null) return;
+            Cur.Name = name; RefreshMacroCombo(); MarkDirty();
+        }
+
+        void DuplicateMacro()
+        {
+            SaveEditorToCur();
+            var src = Cur;
+            var m = new Macro(); m.Name = src.Name + " 복사본"; m.Script = src.Script; m.Infinite = src.Infinite; m.Count = src.Count;
+            store.Macros.Insert(store.Selected + 1, m); store.Selected++;
+            RefreshMacroCombo(); LoadMacroToUi(); MarkDirty();
+        }
+
+        void DeleteMacro()
+        {
+            if (playing && playingMacro == Cur) { Flash("실행 중인 매크로는 지울 수 없어요", WarnText, 3000); return; }
+            if (MessageBox.Show(this, "'" + Cur.Name + "' 매크로를 지울까요?", "삭제", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            store.Macros.RemoveAt(store.Selected);
+            if (store.Macros.Count == 0) store.Macros.Add(DefaultMacro());
+            store.Selected = Math.Max(0, Math.Min(store.Selected, store.Macros.Count - 1));
+            RefreshMacroCombo(); LoadMacroToUi(); MarkDirty();
+        }
+
+        void SetMacroHotkey()
+        {
+            var target = Cur;
+            btnMacroHot.Text = "키를 누르세요…"; SetBtnColor(btnMacroHot, Accent);
+            BeginCapture(true, "'" + target.Name + "' 전용 단축키를 누르세요 · Delete = 없애기 · Esc = 취소", (vk, c, sh, a) =>
+            {
+                if (vk < 0) { UpdateButtons(); return; }
+                if (vk == 0x2E || vk == 0x08) { target.Hotkey = ""; RefreshMacroCombo(); UpdateButtons(); MarkDirty(); Flash("단축키를 없앴어요", Muted, 2500); return; }
+                string hk = Hotkey.Format(vk, c, sh, a);
+                string clash = HotkeyOwner(hk, target);
+                if (clash != null) { Flash(hk + " 는 이미 '" + clash + "' 에 쓰고 있어요", WarnText, 4000); UpdateButtons(); return; }
+                target.Hotkey = hk; RefreshMacroCombo(); UpdateButtons(); MarkDirty();
+                Flash("✓ " + hk + " 를 누르면 '" + target.Name + "' 가 켜지고 꺼져요", OkText, 4000);
+            });
+        }
+
+        string HotkeyOwner(string hk, Macro except)
+        {
+            if (string.Equals(hk, store.HotPlay, StringComparison.OrdinalIgnoreCase)) return "시작/정지";
+            if (string.Equals(hk, store.HotRec, StringComparison.OrdinalIgnoreCase)) return "녹화";
+            if (string.Equals(hk, store.HotPos, StringComparison.OrdinalIgnoreCase)) return "위치 찍기";
+            foreach (var m in store.Macros)
+                if (m != except && string.Equals(hk, m.Hotkey, StringComparison.OrdinalIgnoreCase)) return m.Name;
+            return null;
+        }
+
+        string Prompt(string title, string label, string initial)
+        {
+            var f = DarkDialog(title, 340, 130);
+            f.Controls.Add(Lbl(label, Muted, fSmall, 16, 12));
+            TextBox tb; var box = TextBoxPanel(initial, 308, false, out tb); box.Location = new Point(S(16), S(36));
+            var ok = Btn("확인", Accent, Color.White, 90, 32, fUi); ok.Location = new Point(S(234), S(84)); ok.DialogResult = DialogResult.OK;
+            var cancel = Btn("취소", Chip, TextC, 90, 32, fUi); cancel.Location = new Point(S(138), S(84)); cancel.DialogResult = DialogResult.Cancel;
+            f.Controls.AddRange(new Control[] { box, ok, cancel });
+            f.AcceptButton = ok; f.CancelButton = cancel;
+            f.Shown += (s, e) => { tb.Focus(); tb.SelectAll(); };
+            string result = f.ShowDialog(this) == DialogResult.OK ? tb.Text.Trim() : null;
+            f.Dispose();
+            return string.IsNullOrEmpty(result) ? null : result;
+        }
+
+    }
+}

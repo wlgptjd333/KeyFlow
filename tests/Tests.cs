@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Threading;
+using System.Windows.Forms;
+using KeyFlow;
+
+class LogForm : Form
+{
+    public List<string> Log = new List<string>();
+    public bool NoActivate;
+    protected override bool ShowWithoutActivation { get { return NoActivate; } }
+    protected override void WndProc(ref Message m)
+    {
+        int msg = m.Msg;
+        if (msg == 0x100 || msg == 0x101)
+            Log.Add((msg == 0x100 ? "down " : "up ") + KeyNames.Name(m.WParam.ToInt32()));
+        if (msg == 0x102) Log.Add("char " + (char)m.WParam.ToInt32());
+        if (msg == 0x201 || msg == 0x202 || msg == 0x204)
+        {
+            int lp = m.LParam.ToInt32();
+            Log.Add("mouse " + msg.ToString("X") + " " + (lp & 0xFFFF) + "," + (lp >> 16));
+        }
+        base.WndProc(ref m);
+    }
+}
+
+static class T
+{
+    static int fails = 0;
+    static void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
+
+    static void Pump(int ms) { var end = Environment.TickCount + ms; while (Environment.TickCount < end) { Application.DoEvents(); Thread.Sleep(10); } }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Native.SetProcessDPIAware();
+        if (args.Length == 2 && args[0] == "listen")
+        {
+            var lf = new LogForm(); lf.Text = "listener"; lf.ShowInTaskbar = true; lf.NoActivate = true;
+            lf.Width = 300; lf.Height = 200; lf.StartPosition = FormStartPosition.Manual; lf.Left = 0; lf.Top = 0;
+            var t = new System.Windows.Forms.Timer(); t.Interval = int.Parse(args[1].Split('|')[1]);
+            t.Tick += (s, e) => { System.IO.File.WriteAllText(args[1].Split('|')[0], string.Join("\n", lf.Log)); lf.Close(); };
+            lf.Shown += (s, e) => t.Start();
+            Application.Run(lf);
+            return 0;
+        }
+        bool ci = Array.IndexOf(args, "--ci") >= 0;   // CI: 화면/입력이 필요 없는 테스트만
+        string err; int el;
+
+        // ── 파서 ──
+        var p = ScriptParser.Parse("# c\npress E\nwait 100\npress F 300\nloop 3 {\n  down W\n  wait 50 80\n  up W\n}\nclick 800 450\nclick right\nrclick 10,20 200\nmove 5 6\n키 Q\n대기 30", 50, out err, out el);
+        Check(p != null && p.Count == 10, "basic script parses (" + err + ")");
+
+        string s2 =
+            "if image 버튼.png {\n  press E\n} else {\n  press Q\n}\n" +
+            "if not image a {\n  break\n}\nelse {\n  stop\n}\n" +
+            "wait image x.png 5000\nclick image y.png right\nwait color 10 20 FF8800 3000\n" +
+            "if color 1 2 00ff00 20 {\n}\n" +
+            "type 안녕 #1 하세요\npress Ctrl+Shift+C\npress Num+ 30   # 주석";
+        var q = ScriptParser.Parse(s2, 50, out err, out el);
+        Check(q != null, "advanced script parses (" + err + " @" + (el + 1) + ")");
+        if (q != null)
+        {
+            Check(q[0].Op == "if" && q[0].Cond == "image" && q[0].Name == "버튼.png" && q[0].Body.Count == 1 && q[0].Else.Count == 1, "if image / } else {");
+            Check(q[1].Op == "if" && q[1].Not && q[1].Name == "a.png" && q[1].Body[0].Op == "break" && q[1].Else[0].Op == "stop", "if not + standalone else + break/stop");
+            Check(q[2].Op == "waitimg" && q[2].Timeout == 5000, "wait image timeout");
+            Check(q[3].Op == "clickimg" && q[3].Name == "y.png" && q[3].Btn == "right", "click image right");
+            Check(q[4].Op == "waitcolor" && q[4].Rgb == 0xFF8800 && q[4].A == 10 && q[4].Timeout == 3000, "wait color");
+            Check(q[5].Op == "if" && q[5].Cond == "color" && q[5].Rgb == 0x00FF00 && q[5].Tol == 20, "if color tol");
+            Check(q[6].Op == "type" && q[6].Text == "안녕 #1 하세요", "type keeps # text: [" + q[6].Text + "]");
+            Check(q[7].Keys.Length == 3 && q[7].Keys[0] == 0x11 && q[7].Keys[1] == 0x10 && q[7].Keys[2] == 'C', "key combo Ctrl+Shift+C");
+            Check(q[8].Keys.Length == 1 && q[8].Keys[0] == 0x6B && q[8].A == 30, "Num+ key with hold and trailing comment");
+        }
+        Check(ScriptParser.Parse("else {\n}", 50, out err, out el) == null, "else without if: " + err);
+        Check(ScriptParser.Parse("if image a.png\npress E", 50, out err, out el) == null, "if without brace: " + err);
+        Check(ScriptParser.Parse("if color 1 2 GGGGGG {\n}", 50, out err, out el) == null, "bad color: " + err);
+        Check(ScriptParser.Parse("press EE", 50, out err, out el) == null && el == 0, "bad key: " + err);
+        Check(ScriptParser.Parse("loop 2 {\npress E", 50, out err, out el) == null && el == 0, "unclosed loop: " + err);
+
+        // ── 이미지 찾기 ──
+        var rnd = new Random(7);
+        using (var hayBmp = new Bitmap(800, 500))
+        {
+            for (int y = 0; y < 500; y++) for (int x = 0; x < 800; x++) hayBmp.SetPixel(x, y, Color.FromArgb(rnd.Next(256), rnd.Next(256), rnd.Next(256)));
+            var tplBmp = hayBmp.Clone(new Rectangle(523, 311, 40, 30), PixelFormat.Format32bppArgb);
+            // 약간 색을 바꿔서 허용 오차 테스트
+            using (var tplNoisy = new Bitmap(tplBmp))
+            {
+                for (int y = 0; y < 30; y++) for (int x = 0; x < 40; x++) { var c = tplNoisy.GetPixel(x, y); tplNoisy.SetPixel(x, y, Color.FromArgb(Math.Min(255, c.R + 6), c.G, Math.Max(0, c.B - 6))); }
+                tplNoisy.Save("tpl_test.png", ImageFormat.Png);
+            }
+            var hay = Vision.FromBitmap(hayBmp, 100, 200);
+            var tpl = Vision.Load(System.IO.Path.GetFullPath("tpl_test.png"));
+            int cx, cy;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool found = Vision.Find(hay, tpl, 30, out cx, out cy);
+            Check(found && cx == 100 + 523 + 20 && cy == 200 + 311 + 15, "image found at right spot (" + cx + "," + cy + ") in " + sw.ElapsedMilliseconds + "ms");
+            Check(!Vision.Find(hay, tpl, 2, out cx, out cy), "strict tolerance rejects noisy template");
+            tplBmp.Dispose();
+        }
+        if (ci)
+        {
+            Console.WriteLine(fails == 0 ? "ALL PASSED (CI)" : fails + " FAILED");
+            return fails;
+        }
+
+        // 실제 화면 캡처 속도
+        {
+            Vision.CaptureScreen(SystemInformation.VirtualScreen);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var scr = Vision.CaptureScreen(SystemInformation.VirtualScreen);
+            long capMs = sw.ElapsedMilliseconds;
+            var tpl = Vision.Load(System.IO.Path.GetFullPath("tpl_test.png"));
+            int cx, cy; sw.Restart();
+            Vision.Find(scr, tpl, 30, out cx, out cy);
+            Console.WriteLine("  full-screen " + scr.W + "x" + scr.H + ": capture " + capMs + "ms, search " + sw.ElapsedMilliseconds + "ms");
+        }
+
+        // ── 백그라운드 입력: 다른 프로세스의 창에만 들어가고, 지금 쓰는 창(포커스)은 그대로인지 ──
+        IntPtr fgBefore = Native.GetForegroundWindow();
+        string logPath = System.IO.Path.GetFullPath("bg_log.txt");
+        if (System.IO.File.Exists(logPath)) System.IO.File.Delete(logPath);
+        var psi = new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "listen \"" + logPath + "|2500\"");
+        psi.UseShellExecute = false; psi.CreateNoWindow = true;
+        var proc = System.Diagnostics.Process.Start(psi);
+        IntPtr targetH = IntPtr.Zero;
+        for (int i = 0; i < 50 && targetH == IntPtr.Zero; i++)
+        {
+            Thread.Sleep(100);
+            Native.EnumWindows((h, l) => { if (Native.WindowTitle(h) == "listener") { uint pid; Native.GetWindowThreadProcessId(h, out pid); if (pid == proc.Id) targetH = h; } return true; }, IntPtr.Zero);
+        }
+        if (targetH != IntPtr.Zero)
+        {
+            var bg = new BgOut(targetH, "test");
+            for (int i = 0; i < 3; i++) { bg.Key(0x7C, false); bg.Key(0x7C, true); }
+            bg.Type("hi");
+            Thread.Sleep(200);
+            bool focusUnchanged = Native.GetForegroundWindow() == fgBefore;
+            proc.WaitForExit(8000);
+            string tl = System.IO.File.Exists(logPath) ? System.IO.File.ReadAllText(logPath).Replace("\n", " ") : "";
+            Console.WriteLine("  target log: " + tl);
+            int got = 0; int idx = -1; while ((idx = tl.IndexOf("down F13", idx + 1)) >= 0) got++;
+            Check(got == 3, "background: target window got all 3 key presses (" + got + ")");
+            Check(tl.Contains("char h") && tl.Contains("char i"), "background: typed text delivered");
+            Check(focusUnchanged, "background: the window you are using kept focus");
+        }
+        else Console.WriteLine("SKIP background test (window setup failed)");
+        if (!proc.HasExited) proc.Kill();
+
+        Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
+        return fails;
+    }
+}

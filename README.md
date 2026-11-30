@@ -1,0 +1,151 @@
+<p align="center">
+  <img src="assets/logo.png" width="96" alt="KeyFlow logo">
+</p>
+
+<h1 align="center">KeyFlow</h1>
+
+<p align="center">
+  녹화하고, 글자로 고치고, 반복하는 Windows 키보드 · 마우스 자동화 도구<br>
+  <sub>Record, edit as plain text, and repeat — a lightweight keyboard & mouse automation tool for Windows</sub>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/download-KeyFlow.exe-5484ff?style=flat-square" alt="Download"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-555?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/.NET%20Framework-4.x-512bd4?style=flat-square" alt=".NET Framework">
+  <img src="https://img.shields.io/badge/license-MIT-2ea043?style=flat-square" alt="MIT">
+</p>
+
+<p align="center">
+  <img src="assets/screenshot.png" width="760" alt="KeyFlow screenshot">
+</p>
+
+## 특징
+
+- **설치 없는 실행 파일 하나** — 100KB 남짓한 `KeyFlow.exe` 하나로 동작합니다. Windows 에 기본으로 들어 있는 .NET Framework 만 사용합니다.
+- **녹화 → 스크립트** — 키보드(선택하면 마우스 클릭까지)를 녹화하면 사람이 읽을 수 있는 스크립트로 바뀝니다. 글자만 고치면 키와 시간이 바뀝니다.
+- **간단한 스크립트 언어** — `press`, `wait`, `click`, `loop`, `if` 정도만 알면 됩니다. 복사/붙여넣기로 공유할 수 있습니다.
+- **화면 인식** — 화면 일부를 드래그해서 저장하면, 그 이미지가 나타날 때까지 기다리거나 클릭하거나 조건으로 쓸 수 있습니다. 특정 위치의 색으로도 분기할 수 있습니다.
+- **단축키** — 시작/정지·녹화 단축키를 바꿀 수 있고, 매크로마다 전용 단축키를 따로 정할 수 있습니다.
+- **반복** — 무한 반복 버튼 하나, 또는 횟수 지정. 스크립트 안에서 `loop` 로 부분 반복도 됩니다.
+- **백그라운드 입력** — 일반 프로그램이라면 다른 작업을 하는 동안 그 창에만 입력을 보낼 수 있습니다 (게임은 불가, [아래](#입력-보낼-곳) 참고).
+
+## 다운로드
+
+[Releases](../../releases/latest) 에서 `KeyFlow.exe` 를 받아 실행하면 됩니다.
+
+> 서명되지 않은 프로그램이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행** 을 누르세요.
+> 전역 키보드 훅을 사용하기 때문에 일부 백신이 오탐할 수 있습니다. 소스를 직접 [빌드](#직접-빌드)해서 써도 됩니다.
+
+매크로와 설정은 실행 파일 옆의 `KeyFlow.json` 에, 캡처한 이미지는 `images` 폴더에 저장됩니다.
+
+## 빠르게 써 보기
+
+1. **녹화** (`F8`) → 원하는 키를 누르고 → 다시 `F8`. 녹화 내용이 새 매크로 스크립트로 저장됩니다.
+2. 스크립트에서 바꾸고 싶은 키나 시간을 **글자로 고칩니다**. (`press E` → `press Q`, `wait 100` → `wait 300`)
+3. **시작** (`F6`). 다시 `F6` 을 누르면 멈춥니다. 기본은 무한 반복입니다.
+
+## 스크립트
+
+```text
+# 확인 버튼이 뜨면 누르고, 아니면 단축키 반복
+loop 0 {
+    if image 확인버튼.png {
+        click image 확인버튼.png
+        wait 500
+    } else {
+        press E
+        wait 100 200
+        press Ctrl+S
+    }
+    wait 300
+}
+```
+
+| 명령 | 설명 |
+|---|---|
+| `press E` | E 한 번 누르기 |
+| `press E 300` | 0.3초 동안 누르고 있기 |
+| `press Ctrl+C` | 키 조합 |
+| `down W` / `up W` | 누른 채로 두기 / 떼기 |
+| `type 안녕하세요` | 글자 입력 (유니코드) |
+| `wait 100` | 0.1초 기다리기 |
+| `wait 100 300` | 100~300ms 사이 랜덤 대기 |
+| `click` / `click 800 450` | 지금 위치 / 지정 위치 클릭 |
+| `click right` | 오른쪽 클릭 |
+| `move 800 450` | 마우스 이동 |
+| `mdown` / `mup` | 마우스 버튼 누른 채로 / 떼기 |
+| `loop 5 { … }` | 5번 반복 (`loop 0` = 무한) |
+| `break` / `stop` | 반복 빠져나가기 / 매크로 끝내기 |
+| `wait image 버튼.png [최대ms]` | 이미지가 보일 때까지 기다리기 |
+| `click image 버튼.png` | 이미지가 보이면 그 가운데 클릭 |
+| `if image 버튼.png { … } else { … }` | 이미지가 보일 때만 실행 |
+| `if not image 버튼.png { … }` | 안 보일 때만 실행 |
+| `if color 800 450 FF8800 { … }` | 그 위치 색이 맞을 때만 실행 |
+| `wait color 800 450 FF8800` | 그 색이 될 때까지 기다리기 |
+| `# 메모` | 주석 |
+
+키 이름: `A`~`Z`, `0`~`9`, `F1`~`F24`, `Space`, `Enter`, `Tab`, `Esc`, `Shift`, `Ctrl`, `Alt`, `Up`/`Down`/`Left`/`Right`, `Num0`~`Num9` 등.
+문법 오류가 있으면 해당 줄 번호가 빨갛게 표시되고, 상태 표시줄에 이유가 나옵니다.
+
+## 입력 보낼 곳
+
+| 방식 | 동작 | 장단점 |
+|---|---|---|
+| **일반** | 지금 활성화된 창에 실제 키보드처럼 입력 (`SendInput`, 스캔코드) | 게임을 포함해 어디서나 동작합니다. 그동안 다른 작업은 할 수 없습니다. |
+| **백그라운드** | 고른 창에 `WM_KEYDOWN` · `WM_CHAR` · 마우스 메시지를 직접 보냅니다 | 화면 포커스와 마우스를 전혀 건드리지 않아 다른 작업을 계속할 수 있습니다. 메모장 같은 일반 Win32 프로그램용입니다. |
+
+> **게임은 백그라운드 입력이 되지 않습니다.** 대부분의 게임은 창이 활성화돼 있을 때만 Raw Input / DirectInput 으로 키를 읽기 때문에, 비활성 창에 보낸 메시지는 무시됩니다. 게임 클라이언트를 건드리지 않고 이를 우회하는 방법은 없어서 KeyFlow 는 지원하지 않습니다. 게임에서는 **일반** 모드를 사용하세요.
+
+이미지 / 색 인식은 백그라운드 모드에서 `PrintWindow` 로 대상 창을 직접 캡처하므로, 창이 다른 창에 가려져 있어도 동작합니다.
+
+## 직접 빌드
+
+Visual Studio 나 .NET SDK 없이, Windows 에 기본 포함된 C# 컴파일러로 빌드합니다.
+
+```powershell
+.\build.ps1              # dist\KeyFlow.exe 생성
+.\build.ps1 -Test        # 빌드 + 전체 테스트 (실제 백그라운드 입력 테스트 포함)
+.\build.ps1 -Test -CI    # 화면/입력이 필요 없는 테스트만
+```
+
+GitHub Actions 가 push 마다 빌드와 테스트를 돌리고, `v*` 태그를 올리면 릴리스에 `KeyFlow.exe` 를 자동으로 첨부합니다.
+
+## 구조
+
+```text
+src/
+├─ Core/                     UI 와 분리된 엔진 (테스트 대상)
+│  ├─ Script.cs              스크립트 파서: 줄 단위 토큰화 → 명령 트리 (loop / if / else 블록 스택)
+│  ├─ Output.cs              입력 출력부: FgOut(SendInput) · BgOut(PostMessage)
+│  ├─ Vision.cs              화면/창 캡처와 템플릿 이미지 매칭
+│  ├─ Keys.cs                키 이름 ↔ 가상 키 코드, 단축키 조합
+│  ├─ Native.cs              Win32 P/Invoke
+│  └─ Models.cs              저장 데이터 (JSON)
+├─ UI/
+│  ├─ MainForm*.cs           partial class 로 역할별 분리
+│  │                         (Storage · Settings · Targets · Editor · Input(훅·녹화) · Runner(실행))
+│  ├─ Gutter.cs              줄 번호 · 실행 중인 줄 · 오류 줄 표시
+│  └─ SnipForm.cs            화면 영역 선택(캡처) 오버레이
+└─ Program.cs
+tests/Tests.cs               파서 · 이미지 매칭 · 백그라운드 입력 테스트
+```
+
+**실행 흐름**: 스크립트 텍스트 → `ScriptParser.Parse` → `List<Cmd>` 트리 → 백그라운드 스레드에서 `Exec` 가 재귀적으로 실행 → `IOut` 구현체가 실제 입력을 보냄.
+정지 요청은 `ManualResetEvent` 로 모든 대기 지점에서 즉시 반영되고, 멈출 때 눌려 있던 키/버튼은 자동으로 뗍니다.
+
+### 구현 포인트
+
+- **전역 단축키 · 녹화** — `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 저수준 훅. `LLKHF_INJECTED` 플래그로 매크로가 보낸 입력과 사람이 누른 입력을 구분해, 실행 중에도 단축키가 꼬이지 않습니다.
+- **게임 호환 입력** — 가상 키 대신 스캔코드(`KEYEVENTF_SCANCODE`)로 보내고, 클릭 전 1px 상대 이동으로 커서 위치 변화를 알립니다.
+- **정확한 타이밍** — 실행 중에는 `timeBeginPeriod(1)` 로 타이머 해상도를 1ms 로 올립니다.
+- **이미지 매칭** — 템플릿에서 고르게 뽑은 샘플 픽셀로 후보를 먼저 거르고, 통과한 위치만 전체 비교합니다. 채널별 허용 오차 + 픽셀 4% 불일치 허용. 2560×1600 전체 화면 검색 약 20~30ms.
+- **DPI 대응** — DPI 인식 프로세스로 실행하고 UI 크기를 직접 스케일링해, 고해상도 화면에서도 좌표가 어긋나지 않습니다.
+
+## 주의
+
+자동화를 사용할 때는 대상 프로그램이나 서비스의 이용 규칙을 지켜 주세요.
+
+## 라이선스
+
+[MIT](LICENSE)
