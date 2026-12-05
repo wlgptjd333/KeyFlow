@@ -164,6 +164,35 @@ static class T
             Check(Vision.Crop(hay, new Rectangle(5000, 5000, 10, 10)) == null, "region off-screen gives null");
             tplBmp.Dispose();
         }
+        // ── 저장 파일: 안전하게 쓰기 / 깨진 파일 감지 ──
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "KeyFlowStoreTest_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                string path = System.IO.Path.Combine(dir, "KeyFlow.json");
+                string e1;
+                Check(StoreFile.Read(path, out e1) == null && e1 == null, "store: missing file is not an error");
+
+                var st = new Store();
+                st.Macros.Add(new Macro { Name = "게임 매크로", Script = "press E\nwait 100\n", Hotkey = "F2" });
+                StoreFile.Write(path, StoreFile.Serialize(st));
+                st.Macros[0].Name = "바뀐 이름";
+                StoreFile.Write(path, StoreFile.Serialize(st));   // 이미 있는 파일 덮어쓰기
+                var back = StoreFile.Read(path, out e1);
+                Check(back != null && back.Macros.Count == 1 && back.Macros[0].Name == "바뀐 이름" && back.Macros[0].Script == "press E\nwait 100\n", "store: write then read round-trips (" + e1 + ")");
+                Check(!System.IO.File.Exists(path + ".tmp"), "store: no temp file left behind");
+
+                System.IO.File.WriteAllText(path, "{\"Macros\":[{\"Name\":\"반쯤 저장");
+                Check(StoreFile.Read(path, out e1) == null && e1 != null, "store: truncated file is reported as broken");
+                System.IO.File.WriteAllText(path, "");
+                Check(StoreFile.Read(path, out e1) == null && e1 != null, "store: empty file is reported as broken");
+                string bak = StoreFile.Backup(path);
+                Check(bak != null && System.IO.File.Exists(bak), "store: broken file is backed up");
+            }
+            finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
+        }
+
         if (ci)
         {
             Console.WriteLine(fails == 0 ? "ALL PASSED (CI)" : fails + " FAILED");

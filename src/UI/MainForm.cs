@@ -488,6 +488,16 @@ namespace KeyFlow
             CheckScript();
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (loadWarning != null)
+            {
+                string w = loadWarning; loadWarning = null;
+                MessageBox.Show(this, w, "KeyFlow", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (recording) StopRec();
