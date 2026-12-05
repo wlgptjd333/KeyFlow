@@ -64,6 +64,7 @@ namespace KeyFlow
                 if (m.Script == null) m.Script = "";
                 if (m.Name == null) m.Name = "매크로";
                 if (m.Hotkey == null) m.Hotkey = "";
+                if (m.Count <= 0) { m.Count = 1; m.Infinite = true; }   // 예전 버전은 횟수 0 = 무한이었음
             }
             if (store.Target == null) store.Target = "";
             if (store.TargetTitle == null) store.TargetTitle = "";

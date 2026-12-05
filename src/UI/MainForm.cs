@@ -260,8 +260,9 @@ namespace KeyFlow
             tbCount.TextChanged += (s, e) =>
             {
                 if (loading) return;
-                int v; Cur.Count = int.TryParse(tbCount.Text, out v) ? v : 1; MarkDirty();
+                int v; Cur.Count = int.TryParse(tbCount.Text, out v) && v > 0 ? v : 1; MarkDirty();
             };
+            tbCount.Leave += (s, e) => { if (tbCount.Text != Cur.Count.ToString()) { loading = true; tbCount.Text = Cur.Count.ToString(); loading = false; } };
             tbCount.Enter += (s, e) => { if (Cur.Infinite) { Cur.Infinite = false; UpdateButtons(); MarkDirty(); } };
             bar.Controls.Add(btnInf); bar.Controls.Add(countBox);
             bar.Controls.Add(Lbl("번", Muted, fUi, 658, 40));

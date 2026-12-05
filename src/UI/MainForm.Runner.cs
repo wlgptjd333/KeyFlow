@@ -93,7 +93,7 @@ namespace KeyFlow
             }
 
             playing = true; userStopped = false; finishedOk = false; stopEvt.Reset();
-            playingMacro = Cur; playInfinite = Cur.Infinite || Cur.Count <= 0; playCount = Math.Max(1, Cur.Count);
+            playingMacro = Cur; playInfinite = Cur.Infinite; playCount = Math.Max(1, Cur.Count);
             playRep = 1; playLine = -1; playDesc = o.Describe(); threadStatus = null;
             runImgDir = ImgDir; runImageTol = store.ImageTol;
             bool inf = playInfinite; int cnt = playCount;
@@ -340,8 +340,10 @@ namespace KeyFlow
             Pix p = o.Window != IntPtr.Zero ? Vision.CaptureWindow(o.Window) : null;
             if (p != null && c.A >= p.OX && c.B >= p.OY && c.A < p.OX + p.W && c.B < p.OY + p.H)
                 px = p.D[(c.B - p.OY) * p.W + (c.A - p.OX)];
-            else
+            else if (SystemInformation.VirtualScreen.Contains(c.A, c.B))
                 px = Vision.CaptureScreen(new Rectangle(c.A, c.B, 1, 1)).D[0];
+            else
+                return false;   // 화면 밖 좌표 (모니터 구성이 바뀜 등): 색이 안 맞는 걸로 봄
             return Vision.Near(px, c.Rgb, c.Tol);
         }
 
@@ -362,6 +364,7 @@ namespace KeyFlow
             if (pendingStart != null)
             {
                 var m = pendingStart; pendingStart = null;
+                if (!store.Macros.Contains(m)) return;   // 그 사이 지운 매크로
                 SelectMacro(m);
                 StartPlay(false);
             }
